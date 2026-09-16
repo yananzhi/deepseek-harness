@@ -18,9 +18,17 @@
 export {
   clearedProxyEnv,
   createRouteDispatcher,
+  createProxyDispatcher,
+  fetchForProxyDispatcher,
   installProxyFromEnvironment,
   proxyEnvironmentForChild,
   proxyRouteFor,
   type DispatcherOptions,
   type ProxyRoute,
 } from './install.ts'
+
+export {
+  isLoopbackHost,
+  isSupportedProxyUrl,
+  normalizeProxyUrl,
+} from './policy.ts'

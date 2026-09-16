@@ -119,6 +119,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const [route, setRoute] = useState('')
   const [displayName, setDisplayName] = useState('')
   const [baseURL, setBaseURL] = useState('')
+  const [proxyUrl, setProxyUrl] = useState('')
   const [protocol, setProtocol] = useState(protocols[0] ?? '')
   const [keyDraft, setKeyDraft] = useState('')
   const [models, setModels] = useState<readonly ModelDraft[]>([])
@@ -143,6 +144,8 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
   const routeTaken = taken.includes(route)
   const normalizedBaseURL = baseURL.trim()
   const baseUrlInvalid = baseURL.length > 0 && !isHttpUrl(normalizedBaseURL)
+  const normalizedProxyUrl = proxyUrl.trim()
+  const proxyUrlInvalid = normalizedProxyUrl.length > 0 && !isHttpUrl(normalizedProxyUrl)
   // Rows are checked by the same per-row validator the editor cards use, so a
   // bad row is named by its position here too. Capacities have route-level
   // fallbacks; what a route cannot default is at least one model. Every row of
@@ -164,7 +167,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
     ...models.length === 0 ? ['models' as const] : [],
     ...keyMissing ? ['key' as const] : [],
   ])
-  const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid
+  const ready = unmet.size === 0 && !routeInvalid && !routeTaken && !baseUrlInvalid && !proxyUrlInvalid
     && modelFailure === undefined && keyFailure === undefined
   /** Whether the last refused create found this requirement unmet and it still is. */
   const reported = (requirement: Requirement): boolean => refused.unmet.has(requirement) && unmet.has(requirement)
@@ -183,6 +186,7 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
         ...storesKey ? { apiKeyEnv: keyRef } : {},
         api: protocol,
         baseURL: normalizedBaseURL,
+        ...normalizedProxyUrl.length === 0 ? {} : { proxyUrl: normalizedProxyUrl },
         models: models.map(model => ({ ...model })),
       }
       // `taken` is a snapshot too, so the id check alone cannot see a route
@@ -302,6 +306,20 @@ export function CustomProviderCard(props: CustomProviderCardProps): ReactNode {
           {baseUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}
           {/* An address of spaces alone is already reported as no valid URL. */}
           {reported('baseURL') && !baseUrlInvalid ? <p className={styles['error']}>{t('customNeedsBaseUrl')}</p> : null}
+        </div>
+        <div className={styles['field']}>
+          <span className={styles['fieldLabel']}>{t('proxyUrl')}</span>
+          <input
+            className={styles['input']}
+            type="text"
+            value={proxyUrl}
+            placeholder={t('proxyUrlPlaceholder')}
+            aria-label={t('proxyUrl')}
+            aria-invalid={proxyUrlInvalid}
+            disabled={profileDisabled}
+            onChange={(event) => { setProxyUrl(event.target.value) }}
+          />
+          {proxyUrlInvalid ? <p className={styles['error']}>{t('customBaseUrlInvalid')}</p> : null}
         </div>
       </div>
       <div className={styles['field']}>
