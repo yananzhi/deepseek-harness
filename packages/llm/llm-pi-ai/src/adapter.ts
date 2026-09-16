@@ -46,6 +46,7 @@ import {
   LlmError,
   offloadedImageText,
   requestImageHandleText,
+  sessionHeaders,
   textOnlyImageText,
 } from '@deepseek-ai/dsh-llm'
 import type {
@@ -525,7 +526,7 @@ export class PiAiAdapter extends LlmAdapter {
         ...options.maxTokens === undefined ? {} : { maxTokens: options.maxTokens },
         ...options.sessionId === undefined ? {} : { sessionId: String(options.sessionId) },
         signal: watchdog.signal,
-        headers: requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders),
+        headers: { ...requestHeaders(profile.headers, options, model.baseUrl, this.config.prepareHeaders), ...sessionHeaders(options.sessionId) },
       })
       const chunks = toStreamChunks(events, model.contextWindow, options.signal, model.id, digest, () => lastResponse)
       const iterator = chunks[Symbol.asyncIterator]()
