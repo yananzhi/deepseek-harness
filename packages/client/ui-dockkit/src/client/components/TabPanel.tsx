@@ -5,13 +5,12 @@
  *
  * A chip is a capsule carrying one control, its close, shown over its right
  * end while the chip is active, hovered, or focused; the context menu
- * (secondary press) carries the same close plus whatever the embedder appends.
- * A middle click anywhere on the chip, including its close control, closes
- * without selecting the tab, unless another mouse button is still held.
- * The embedder's `canCloseTab`
- * governs all close routes. A pane's lone chip whose close is withheld draws
- * quiet — no capsule, no hover fill — since there is nothing to select against
- * and nothing to do to it.
+ * (secondary press) carries the same close, the close-set gestures over the
+ * pane's strip — others, to the right, all — and whatever the embedder appends.
+ * Both close routes draw only while the embedder's `canCloseTab` allows, and
+ * a pane's lone chip whose close is withheld draws quiet — no capsule, no
+ * hover fill — since there is nothing to select against and nothing to do to
+ * it.
  * Between neighbouring chips sits a slot: a fixed-width box drawing a
  * hairline, blank beside the active chip, and the drop caret when a drag
  * targets that index, so a caret never widens the row; the two end slots
@@ -128,6 +127,31 @@ function selects(key: string): boolean {
 }
 
 /**
+ * The tabs each close-set gesture would remove from one pane, in strip order and
+ * already limited to the chips the embedder allows closing. An empty list
+ * removes that item, so a gesture with nothing left to close is never offered;
+ * close-all needs a second closable tab, because closing the only one is the
+ * plain close the menu already carries.
+ * @param tabs - the pane's chips, in strip order.
+ * @param anchor - the chip whose menu is open.
+ * @param canClose - the embedder's per-tab eligibility.
+ * @returns the close-others, close-to-the-right, and close-all targets.
+ */
+function closeTargets(
+  tabs: readonly TabId[],
+  anchor: TabId,
+  canClose: (tabId: TabId) => boolean,
+): { readonly others: readonly TabId[]; readonly toRight: readonly TabId[]; readonly all: readonly TabId[] } {
+  const closable = tabs.filter(canClose)
+  const index = tabs.indexOf(anchor)
+  return {
+    others: closable.filter(tabId => tabId !== anchor),
+    toRight: closable.filter(tabId => tabs.indexOf(tabId) > index),
+    all: closable.length > 1 ? closable : [],
+  }
+}
+
+/**
  * Move the chip box to `left` at once, overriding the stylesheet's smooth
  * `scroll-behavior` for this one assignment.
  */
@@ -218,15 +242,21 @@ function splitBlockedTitle(labels: PaneCallbacks['labels'], block: SplitBlock): 
 }
 
 /** One tab's context menu; closing through it also closes that tab when the tab is closable. */
-function TabContextMenu({ tab, anchor, closable, callbacks, clearMenu }: {
+function TabContextMenu({
+  tab, anchor, closable, callbacks, clearMenu, closeOthers, closeToRight, closeAll,
+}: {
   readonly tab: TabRecord
   readonly anchor: HTMLElement
   readonly closable: boolean
   readonly callbacks: PaneCallbacks
   readonly clearMenu: () => void
+  readonly closeOthers: (() => void) | undefined
+  readonly closeToRight: (() => void) | undefined
+  readonly closeAll: (() => void) | undefined
 }) {
   const closeTab = useCallback((): void => { clearMenu(); callbacks.onCloseTab(tab.id) }, [callbacks, clearMenu, tab.id])
   return <TabMenu labels={callbacks.labels} anchor={anchor} onClose={closable ? closeTab : undefined}
+    onCloseOthers={closeOthers} onCloseToRight={closeToRight} onCloseAll={closeAll}
     onDismiss={clearMenu} extras={callbacks.renderTabMenuItems?.(tab, clearMenu)} />
 }
 
@@ -255,6 +285,13 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
   const stripIndex = target !== undefined && target.kind === 'strip' && target.paneId === pane.id
     ? target.index
     : undefined
+  // The open menu's close-set targets, resolved once: only one chip per pane can
+  // hold the menu, and it is always this strip's.
+  const targets = menu === undefined ? undefined : closeTargets(pane.tabs, menu.tabId, callbacks.canCloseTab)
+
+  /** Close a set from the menu: the menu goes first, so the close it reports leaves no menu over the result. */
+  const closes = (tabIds: readonly TabId[]): (() => void) | undefined =>
+    tabIds.length === 0 ? undefined : () => { setMenu(undefined); callbacks.onCloseTabs(tabIds) }
 
   const clearMenu = useCallback((): void => { setMenu(undefined) }, [])
 
@@ -370,13 +407,17 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
                     </button>
                   </Tooltip>
                 )}
-                {menu?.tabId === tabId && (
+                {menu?.tabId === tabId && targets !== undefined && (
                   <TabContextMenu
                     tab={tab}
                     anchor={menu.anchor}
                     closable={closable}
                     callbacks={callbacks}
                     clearMenu={clearMenu}
+                    closeOthers={closes(targets.others)}
+                    closeToRight={closes(targets.toRight)}
+                    closeAll={closes(targets.all)}
+                  />
                   />
                 )}
               </div>
