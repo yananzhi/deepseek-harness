@@ -74,7 +74,7 @@ function mounted(rect: FloatRect = { x: 100, y: 80, width: 300, height: 200 }) {
   const resizeFloat = vi.fn((id: PaneId, next: FloatRect) => { controller.resizeFloat(id, next); redraw() })
   const focusPane = vi.fn((id: PaneId) => { controller.focusPane(id); redraw() })
   const intents: DockIntents = {
-    focusTab: vi.fn(), focusPane, splitPane: vi.fn(), addTab: vi.fn(), closeTab: vi.fn(), duplicateTab: vi.fn(),
+    focusTab: vi.fn(), focusPane, splitPane: vi.fn(), addTab: vi.fn(), closeTab: vi.fn(), closeTabs: vi.fn(), duplicateTab: vi.fn(),
     floatTab: vi.fn(), unfloatPane: vi.fn(), placeTab: vi.fn(), dropTab: vi.fn(), moveFloat, resizeFloat,
     resizeSplit: vi.fn(),
   }

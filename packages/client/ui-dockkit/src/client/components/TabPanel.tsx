@@ -418,7 +418,6 @@ export function TabStrip({ state, pane, callbacks, offsets }: TabStripProps): Re
                     closeToRight={closes(targets.toRight)}
                     closeAll={closes(targets.all)}
                   />
-                  />
                 )}
               </div>
             </Fragment>
