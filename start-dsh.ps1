@@ -48,6 +48,55 @@ function Read-DotEnv([string]$path) {
 # Single-quote a value for a PowerShell script literal.
 function PsQuote([string]$v) { return "'" + ($v -replace "'", "''") + "'" }
 
+# Read a node.exe version as a comparable version object, or $null when it is not a usable Node binary.
+function Get-NodeVersion([string]$path) {
+  try {
+    $text = & $path --version 2>$null
+    if ($text -match '^v?(\d+)\.(\d+)\.(\d+)') {
+      return [version]("$($Matches[1]).$($Matches[2]).$($Matches[3])")
+    }
+  } catch { }
+  return $null
+}
+
+# Look through node_dir, PATH, the active nvm link, every installed nvm
+# version, and Program Files, then pick the newest Node binary on this machine.
+function Find-InstalledNode {
+  $candidates = @()
+  if ($nodeDir) { $candidates += (Join-Path $nodeDir 'node.exe') }
+  $cmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($cmd -and $cmd.Source) { $candidates += $cmd.Source }
+  if ($env:NVM_SYMLINK) { $candidates += (Join-Path $env:NVM_SYMLINK 'node.exe') }
+  $roots = @()
+  if ($env:NVM_HOME) { $roots += $env:NVM_HOME }
+  if ($env:LOCALAPPDATA) { $roots += (Join-Path $env:LOCALAPPDATA 'nvm') }
+  if ($env:APPDATA) { $roots += (Join-Path $env:APPDATA 'nvm') }
+  foreach ($root in $roots) {
+    if (-not (Test-Path $root)) { continue }
+    foreach ($dir in @(Get-ChildItem -Path $root -Directory -Filter 'v*' -ErrorAction SilentlyContinue)) {
+      $candidates += (Join-Path $dir.FullName 'node.exe')
+    }
+  }
+  if ($env:ProgramFiles) { $candidates += (Join-Path $env:ProgramFiles 'nodejs\node.exe') }
+  $seen = @{}
+  $bestPath = $null
+  $bestVersion = $null
+  foreach ($candidate in $candidates) {
+    if (-not $candidate -or -not (Test-Path $candidate)) { continue }
+    $full = [System.IO.Path]::GetFullPath($candidate)
+    if ($seen.ContainsKey($full)) { continue }
+    $seen[$full] = $true
+    $version = Get-NodeVersion $full
+    if ($null -eq $version) { continue }
+    if ($null -eq $bestVersion -or $version -gt $bestVersion) {
+      $bestVersion = $version
+      $bestPath = $full
+    }
+  }
+  if ($null -eq $bestPath) { return $null }
+  return @{ Path = $bestPath; Version = $bestVersion }
+}
+
 $cfg = Read-DotEnv (Join-Path $root '.env')
 $profile = if ($cfg['launch_profile']) { $cfg['launch_profile'] } else { 'web' }
 $port = if ($cfg['launch_port'] -match '^\d+$') { $cfg['launch_port'] } else { '' }
@@ -61,18 +110,21 @@ if (-not (Test-Path $bin)) {
   Write-Host "missing $bin - run 'pnpm run build' once in this checkout, then retry"; exit 1
 }
 
-# Resolve node: .env node_dir wins over a stale node earlier on PATH; a major
-# gate then fails loudly instead of launching a silent dead service.
-if ($nodeDir -and (Test-Path (Join-Path $nodeDir 'node.exe'))) {
-  $env:PATH = "$nodeDir;$env:PATH"
-} elseif (-not (Get-Command node -ErrorAction SilentlyContinue)) {
-  if (Test-Path "$env:ProgramFiles\nodejs\node.exe") { $env:PATH = "$env:ProgramFiles\nodejs;$env:PATH" }
+# Resolve node: pick the newest installed Node among .env node_dir, PATH, the
+# active nvm link, installed nvm versions, and Program Files, so a stale Node
+# earlier on PATH or an older node_dir never wins. A major gate then fails loudly.
+$installed = Find-InstalledNode
+if ($null -eq $installed) {
+  Write-Host 'node not found: put it on PATH, install it under nvm, or set node_dir in .env'
+  exit 1
 }
-$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $nodeCmd) { Write-Host 'node not found: put it on PATH or set node_dir in .env'; exit 1 }
-$node = $nodeCmd.Source
-$major = [int]((& $node --version) -replace '^v', '' -split '\.')[0]
-if ($major -lt 22) { Write-Host "node major $major is too old, this repo needs 22+: fix node_dir in .env"; exit 1 }
+$node = $installed.Path
+$nodeBinDir = Split-Path -Parent $node
+$env:PATH = "$nodeBinDir;$env:PATH"
+$nodeVersion = (& $node --version)
+$major = [int](($nodeVersion -replace '^v', '' -split '\.')[0])
+if ($major -lt 22) { Write-Host "node major $major is too old ($nodeVersion): fix node_dir in .env or install a newer Node"; exit 1 }
+Write-Host "using node $nodeVersion ($node)"
 
 $logs = Join-Path $root 'logs'
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
@@ -106,7 +158,7 @@ if (Test-Path $wscript) {
   if ($port) { $psArgs += ', ' + (PsQuote '--port') + ', ' + (PsQuote $port) }
   $psArgs += ')'
   $psBody = @"
-`$env:PATH = $(PsQuote $(if ($nodeDir) { $nodeDir + ';' } else { '' })) + `$env:PATH
+`$env:PATH = $(PsQuote ($nodeBinDir + ';')) + `$env:PATH
 Start-Process -FilePath $(PsQuote $node) -ArgumentList $psArgs -WorkingDirectory $(PsQuote $root) -NoNewWindow -Wait -RedirectStandardOutput $(PsQuote $outLog) -RedirectStandardError $(PsQuote $errLog)
 "@
   Set-Content -Path $psRunner -Value $psBody -Encoding Ascii
