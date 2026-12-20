@@ -14,6 +14,7 @@ import { MenuRegistry } from '@deepseek-ai/dsh-client-ui-context-menu/src/client
 import { IconCloseOutlineRegular } from '@deepseek-ai/dsh-client-ui-primitives/client'
 import { createSnapshotStore } from '@deepseek-ai/dsh-client-store'
 import type { SlotRegistry } from '@deepseek-ai/dsh-client-ui-renderer/client'
+import type { TabId } from '@deepseek-ai/dsh-client-ui-dockkit/client'
 import type { SessionId } from '@deepseek-ai/dsh-session/types'
 import type { Shortcuts, ShortcutCommand } from '@deepseek-ai/dsh-client-shortcuts/client'
 import { TabMenuContent } from '../src/client/shell/TabMenuContent.tsx'
@@ -386,6 +387,7 @@ it('closes captured pane tabs and rechecks tabs moved or closed while their menu
   const right = h.menus.resolve(target(first))
   expect(right.source.getSnapshot().map(action => [action.id, action.icon !== undefined])).toEqual([
     ['sidebar.close/close', true], ['sidebar.close/others', false], ['sidebar.close/right', false],
+    ['sidebar.close/all', false],
   ])
   h.ctx.sidebarRight.closeIn(SESSION, second.id)
   right.select('sidebar.close/right')
@@ -394,6 +396,11 @@ it('closes captured pane tabs and rechecks tabs moved or closed while their menu
   const others = h.menus.resolve(target(first))
   others.select('sidebar.close/others')
   expect(Object.keys(instance.getSnapshot().bySession[SESSION]!.layout.tabs)).toEqual([first.id])
+  const extra = add('extra')
+  const staleOthers = h.menus.resolve(target(first))
+  h.ctx.sidebarRight.closeIn(SESSION, extra.id)
+  staleOthers.select('sidebar.close/others')
+  expect(instance.getSnapshot().bySession[SESSION]!.layout.tabs[first.id]).toBeDefined()
   const close = h.menus.resolve(target(first))
   close.select('sidebar.close/close')
   expect(instance.getSnapshot().bySession[SESSION]!.layout.tabs[first.id]).toBeUndefined()
@@ -403,4 +410,36 @@ it('closes captured pane tabs and rechecks tabs moved or closed while their menu
   stale.select('sidebar.close/close')
   expect(instance.getSnapshot().bySession[SESSION]!.layout.tabs[fresh.id]).toBeUndefined()
   instance.clearPersisted()
+})
+
+it('closes the whole tab set as one cleanup-checked menu step', async () => {
+  const h = await boot()
+  onTestFinished(async () => { await h.ctx.fiber.dispose() })
+  vi.stubGlobal('document', { activeElement: null, querySelectorAll: () => [] })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const handle = h.seat('rightbar.session').store as ReturnType<typeof createSidebarRightStore>
+  const instance = handle.create(SESSION)
+  instance.clearPersisted()
+  instance.actions.open(SESSION)
+  instance.actions.setExpanded(SESSION, true)
+  const add = (name: string) => {
+    instance.actions.openContent(SESSION, { kind: 'text', contentId: `dsh-resource://file/session/s/${name}`, title: name }, () => {})
+    return Object.values(instance.getSnapshot().bySession[SESSION]!.layout.tabs).find(tab => tab.title === name)!
+  }
+  const first = add('first'), second = add('second'), third = add('third')
+  const paneId = instance.getSnapshot().bySession[SESSION]!.layout.activePaneId
+  const cleaned: TabId[] = []
+  const release = h.ctx.sidebarRight.registerCloseHandler('text', (_sessionId, tab) => { cleaned.push(tab.id) })
+  try {
+    const all = h.menus.resolve({ kind: 'tab', value: { sessionId: SESSION, paneId, tab: first } })
+    expect(all.source.getSnapshot().map(action => action.id)).toContain('sidebar.close/all')
+    all.select('sidebar.close/all')
+    expect(cleaned).toEqual(expect.arrayContaining([first.id, second.id, third.id]))
+    for (const tab of [first, second, third]) {
+      expect(instance.getSnapshot().bySession[SESSION]!.layout.tabs[tab.id]).toBeUndefined()
+    }
+  } finally {
+    release()
+    instance.clearPersisted()
+  }
 })

@@ -145,17 +145,23 @@ export function apply(ctx: ClientContext): void {
     id: 'sidebar.close', target: 'tab', order: 100,
     resolve: ({ sessionId, paneId, tab }) => {
       const tabId = tab.id
-      const tabs = controller.menuTabs(sessionId, paneId, tabId)
+      const read = () => controller.menuTabs(sessionId, paneId, tabId)
+      const tabs = read()
       if (!tabs.close && tabs.all.length === 0) return []
+      const closable = tabs.close ? [tabId, ...tabs.all] : tabs.all
+      const all = closable.length > 1 ? closable : []
       const closeMany = (ids: readonly TabId[]) => {
-        for (const id of ids) {
-          if (controller.menuTabs(sessionId, paneId, tabId).all.includes(id)) controller.closeIn(sessionId, id)
-        }
+        const current = read()
+        const stillClosable = new Set(current.all)
+        if (current.close) stillClosable.add(tabId)
+        const targets = ids.filter(id => stillClosable.has(id))
+        if (targets.length > 0) controller.closeTabsIn(sessionId, targets)
       }
       return [
-        { id: 'close', commandId: 'page.close' as ShortcutCommandId, icon: { key: 'sidebar.close' }, label: t('menu.close'), disabled: !tabs.close, run: () => { if (controller.menuTabs(sessionId, paneId, tabId).close) controller.closeIn(sessionId, tabId) } },
+        { id: 'close', commandId: 'page.close' as ShortcutCommandId, icon: { key: 'sidebar.close' }, label: t('menu.close'), disabled: !tabs.close, run: () => { if (read().close) controller.closeIn(sessionId, tabId) } },
         { id: 'others', label: t('menu.closeOthers'), disabled: tabs.all.length === 0, run: () => { closeMany(tabs.all) } },
         ...tabs.right.length === 0 ? [] : [{ id: 'right', label: t('menu.closeRight'), run: () => { closeMany(tabs.right) } }],
+        ...all.length === 0 ? [] : [{ id: 'all', label: t('menu.closeAll'), run: () => { closeMany(all) } }],
       ]
     },
   }), 'sidebar: menu actions')

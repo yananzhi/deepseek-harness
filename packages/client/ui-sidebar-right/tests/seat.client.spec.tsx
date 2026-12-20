@@ -1159,19 +1159,21 @@ it('closes a chip\'s neighbours from its menu, running each removed kind\'s clea
   const second = h.open('second.txt')
   const anchor = Object.values(h.layout().tabs).find(tab => tab.kind === 'guide')
   if (anchor === undefined) throw new Error('expected the seeded guide')
+  const paneId = dockPaneIds(h.layout()).find(id => getPane(h.layout(), id).tabs.includes(anchor.id))
+  if (paneId === undefined) throw new Error('expected the seeded guide\'s pane')
   const closed: TabId[] = []
   const release = h.controller.registerCloseHandler('text', (_sessionId, tab) => { closed.push(tab.id) })
+  const resolution = h.runtime.ctx.contextMenus.resolve({ kind: 'tab', value: { sessionId: SESSION, paneId, tab: anchor } })
   try {
-    fireEvent.contextMenu(element(h.view.container, `[data-dockkit-tab="${anchor.id}"]`))
-    // The menu portals to the document, not the seat's own container.
-    const closeOthers = document.querySelector<HTMLElement>('[data-dockkit-menu-close-others]')
-    if (closeOthers === null) throw new Error('expected the close-others item')
-    fireEvent.click(closeOthers)
+    const closeOthers = resolution.source.getSnapshot().find(action => action.id === 'sidebar.close/others')
+    if (closeOthers === undefined) throw new Error('expected the close-others action')
+    resolution.select(closeOthers.id)
     expect(closed).toEqual([first.id, second.id])
     expect(h.layout().tabs[first.id]).toBeUndefined()
     expect(h.layout().tabs[second.id]).toBeUndefined()
     expect(h.layout().tabs[anchor.id]).toBeDefined()
   } finally {
+    resolution.dispose()
     release()
   }
 })
