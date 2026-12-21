@@ -1,0 +1,728 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DSH Skill 深度分析 v3：静态概念 × 动态加载 × Agent运行时 × LLM决策 × 两侧视角</title>
+<style>
+  :root { --bg:#fafafa; --fg:#1f2328; --muted:#57606a; --line:#d0d7de; --card:#fff; --accent:#0969da; --accent-bg:#ddf4ff; --warn-bg:#fff8c5; --ok-bg:#dafbe1; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.7 -apple-system,BlinkMacSystemFont,"Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif; }
+  .layout { display:flex; max-width:1280px; margin:0 auto; }
+  nav { width:300px; flex-shrink:0; position:sticky; top:0; height:100vh; overflow:auto; border-right:1px solid var(--line); background:#fff; padding:20px 16px; }
+  nav h2 { font-size:13px; color:var(--muted); margin:4px 0 8px; }
+  nav a { display:block; color:var(--fg); text-decoration:none; font-size:14px; padding:3px 8px; border-radius:6px; }
+  nav a:hover { background:var(--accent-bg); }
+  nav a.l2 { padding-left:22px; color:var(--muted); font-size:13px; }
+  main { flex:1; min-width:0; padding:32px 40px 80px; }
+  h1 { font-size:30px; line-height:1.3; margin:0 0 8px; }
+  h2 { font-size:23px; margin:48px 0 12px; padding-top:16px; border-top:2px solid var(--line); }
+  h3 { font-size:18px; margin:28px 0 8px; }
+  h4 { font-size:16px; margin:20px 0 6px; }
+  .subtitle { color:var(--muted); margin-bottom:16px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px 18px; margin:14px 0; }
+  .card.def { border-left:5px solid var(--accent); }
+  .card.example { border-left:5px solid #1a7f37; }
+  .card.warn { border-left:5px solid #bf8700; background:#fffdf0; }
+  .tag { display:inline-block; font-size:12px; font-weight:700; border-radius:20px; padding:1px 10px; margin-right:8px; vertical-align:middle;}
+  .tag.def { background:var(--accent-bg); color:var(--accent); }
+  .tag.ex { background:var(--ok-bg); color:#1a7f37; }
+  .tag.warn { background:var(--warn-bg); color:#7a6200; }
+  pre { background:#0d1117; color:#e6edf3; padding:14px 16px; border-radius:8px; overflow:auto; font-size:13.5px; line-height:1.6; }
+  code { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; font-size:0.92em; }
+  p code, li code, td code { background:#eaeef2; color:#1f2328; padding:1px 6px; border-radius:6px; }
+  pre code { background:none; color:inherit; padding:0; }
+  table { border-collapse:collapse; width:100%; margin:12px 0; font-size:14px; }
+  th, td { border:1px solid var(--line); padding:8px 10px; text-align:left; vertical-align:top; }
+  th { background:#f6f8fa; }
+  .pill { display:inline-block; background:#f6f8fa; border:1px solid var(--line); border-radius:6px; padding:0 8px; font-size:13px; }
+  .path { word-break:break-all; }
+  details { border:1px solid var(--line); border-radius:8px; margin:10px 0; background:#fff; }
+  summary { cursor:pointer; padding:10px 14px; font-weight:700; }
+  details .body { padding:0 14px 14px; }
+  .two { display:grid; grid-template-columns:1fr 1fr; gap:12px; }
+  @media (max-width:900px){ .layout{flex-direction:column} nav{width:auto;height:auto;position:static} .two{grid-template-columns:1fr} }
+  .footer { color:var(--muted); font-size:13px; margin-top:48px; border-top:1px dashed var(--line); padding-top:12px; }
+</style>
+</head>
+<body>
+<div class="layout">
+<nav>
+  <h2>目录</h2>
+  <a href="#s0">0. 基本概念定义（先看这节）</a>
+  <a class="l2" href="#s01">0.1 一个 Skill = 什么</a>
+  <a class="l2" href="#s02">0.2 三态：目录 / 候选 / 全文</a>
+  <a class="l2" href="#s03">0.3 名字语法</a>
+  <a class="l2" href="#s04">0.4 调用策略矩阵</a>
+  <a href="#s1">1. 静态概念：Skill 长什么样</a>
+  <a class="l2" href="#s11">1.1 两种文件形态</a>
+  <a class="l2" href="#s12">1.2 Frontmatter 字段</a>
+  <a class="l2" href="#s13">1.3 source / provider / rank</a>
+  <a class="l2" href="#s14">1.4 六大 Roots（本机实例）</a>
+  <a class="l2" href="#s15">1.5 build 在哪里？</a>
+  <a href="#s2">2. 作用域 Scope</a>
+  <a href="#s3">3. 胜出 Winning（核心）</a>
+  <a href="#s4">4. 动态加载：发现 → 缓存 → 读取</a>
+  <a href="#s5">5. 激活与选用：两条路</a>
+  <a class="l2" href="#s51">5.1 模型路：目录 + skill 工具</a>
+  <a class="l2" href="#s52">5.2 人路：/name 手势注入</a>
+  <a class="l2" href="#s53">5.3 加载 vs 激活（一句话）</a>
+  <a href="#s6">6. 贯穿实例（本仓库真实）</a>
+  <a href="#s7">7. 边界、失败与调优</a>
+  <a href="#s8">8. Agent运行时管线：Skill在loop中的位置</a>
+  <a class="l2" href="#s81">8.1 一个Turn里Skill的三次出场</a>
+  <a class="l2" href="#s82">8.2 pre-step瀑布：手势先、目录后</a>
+  <a class="l2" href="#s83">8.3 目录的发布/去重/替换/退休</a>
+  <a class="l2" href="#s84">8.4 子代理：全新视角，全新名单</a>
+  <a class="l2" href="#s85">8.5 跨会话：落盘、重放、压缩</a>
+  <a class="l2" href="#s86">8.6 Token开销账本（单独一节）</a>
+  <a href="#s9">9. LLM如何决定用哪个Skill：一次多Turn回放</a>
+  <a class="l2" href="#s91">9.1 Turn 1：只见目录，不见正文</a>
+  <a class="l2" href="#s92">9.2 Turn 2：load-then-act</a>
+  <a class="l2" href="#s93">9.3 Turn 3：按指令执行+链式加载</a>
+  <a class="l2" href="#s94">9.4 决策规则五条</a>
+  <a href="#s10">10. 两侧视角：Agent 在干啥 × LLM 在干啥</a>
+  <a class="l2" href="#s100">10.0 交互图：一个 Skill 的两次升维</a>
+  <a class="l2" href="#s101">10.1 过界表：哪些字段 LLM 永远看不到</a>
+  <a class="l2" href="#s102">10.2 误解一：rank 是质量分</a>
+  <a class="l2" href="#s103">10.3 误解二：分层是目录分层</a>
+  <a class="l2" href="#s104">10.4 误解三：多命中会有人仲裁</a>
+  <a class="l2" href="#s105">10.5 谁是判断者 + 三大空缺</a>
+  <a href="#sx">附录：术语一页纸</a>
+</nav>
+<main>
+
+<h1>DSH Skill 深度分析 v3</h1>
+<div class="subtitle">静态概念（§0–§7）× Agent 运行时管线（§8）× LLM 决策回放（§9）× <b>两侧视角与真实空缺（§10）</b>—— 全部用本仓库（<code>D:\work_dir\deepseek-harness</code>）真实文件举例。</div>
+
+<div class="card def"><span class="tag def">阅读提示</span><b>一句话串起全文：</b>磁盘上的 <code>SKILL.md</code> 先被“发现”（变成候选），再按“作用域分层 + 层内 rank”决出“胜出者”（目录），最后在需要时被“读取全文”并通过“模型自助”或“人手势”两条路之一“激活”进上下文。分层 / 作用域 / 胜出 / 名字就是这条链上的四个卡口。</div>
+
+<pre>磁盘 SKILL.md ──list()发现──▶ SkillCandidate(候选,带rank)
+        │                          │  作用域分层 + 胜出规则
+        │                          ▼
+        │                   SkillSummary(目录,胜出者名单)
+        │                          │  按需 get()
+        │                          ▼
+        │                   SkillDefinition(全文content)
+        │                          │
+        └─────────────┬────────────┘
+                      ▼
+        ┌── 模型路: 目录→skill工具→模型自选──┐
+        │  人路: /name手势→直接注入(唯一入口) │
+        └─────────────▶ 激活: 进prompt被执行 ─┘</pre>
+
+<h2 id="s0">0. 基本概念定义</h2>
+
+<h3 id="s01">0.1 最小单位：一个 Skill = 一个 Markdown 文件</h3>
+<div class="card def"><span class="tag def">定义</span>一个 Skill 就是一个 <code>SKILL.md</code>（或 <code>&lt;name&gt;.md</code>）文件：<b>头部 YAML frontmatter 管“路由”</b>（叫什么、什么时候用、谁能用），<b>正文 Markdown 管“指令”</b>（被加载后模型真正照做的步骤）。</div>
+<div class="card example"><span class="tag ex">真实例子</span>打开本机这个文件（共 136 行），只看前 4 行就够了：
+<p class="path"><code>.agents/skills/dsh-pre-push-checks/SKILL.md</code> 第 1–4 行：</p>
+<pre><code>---
+name: dsh-pre-push-checks
+description: Use before pushing, force-pushing, marking ready for review, ...
+---</code></pre>
+<p>第 6 行往后全是正文指令（先 <code>git status</code>、再选最小证据……）。<b>路由只看前 4 行，全文要读完整篇。</b>这就是为什么目录很小、全文很大——两阶段设计省上下文。</p></div>
+
+<h3 id="s02">0.2 三态：目录 / 候选 / 全文（最容易混的三件事）</h3>
+<table>
+<tr><th>态</th><th>名字</th><th>比喻</th><th>包含什么</th></tr>
+<tr><td>目录态</td><td><code>SkillSummary</code></td><td>餐厅菜单</td><td><code>name + description</code>，没有正文。进 <code>&lt;available_skills&gt;</code> 目录的就是它。</td></tr>
+<tr><td>候选态</td><td><code>SkillCandidate</code></td><td>菜单 + 后厨编号</td><td>目录态 + <code>rank + locator + provider + source</code>。<code>locator</code> 是“去哪读全文”的不透明凭证（文件型就是 <code>{path, directory}</code>）。只活在注册表内部。</td></tr>
+<tr><td>全文态</td><td><code>SkillDefinition</code></td><td>端上来的菜</td><td>目录态 + <code>content</code>（frontmatter 去掉后的正文）。<code>skill</code> 工具返回、手势注入的就是它。</td></tr>
+</table>
+<div class="card example"><span class="tag ex">真实例子</span>同一个 <code>office-docx</code> 的三种形态：
+<pre><code>// 目录态（模型在 catalog 里看到的，仅此而已）
+{ name: "office-docx",
+  description: "Create, read, edit, and check Word documents (.docx)..." }
+
+// 候选态（注册表内部多出来的字段，决定胜出和怎么读）
+{ ...目录态, provider: "dsh-office", source: "bundled", rank: 600,
+  locator: "D:\\...\\skill-office\\assets\\office-docx\\SKILL.md" }
+
+// 全文态（get() 之后多出 content，长达 57 行指令，
+// 还会被追加一段 "## Installed LibreOffice Kit" 运行时路径）</code></pre></div>
+
+<h3 id="s03">0.3 名字：kebab-case 是寻址用的“主键”</h3>
+<div class="card def"><span class="tag def">定义</span>名字必须匹配 <code>/^[a-z0-9]+(?:-[a-z0-9]+)*$/</code>（小写字母数字 + 连字符，如 <code>office-docx</code>）。名字就是主键：<b>胜出按名字分组、<code>get(name)</code> 按名字取、<code>skill</code> 工具按名字调、手势按名字匹配</b>，四处共用同一校验。</div>
+<div class="card example"><span class="tag ex">真实例子</span>
+<ul>
+<li>合法：<code>dsh-pre-push-checks</code>、<code>agent-experience</code>、<code>office-docx</code>、<code>dsh-badge</code>、<code>model-only-skill</code>。</li>
+<li>非法（会被 <code>warn + 跳过</code>，目录里直接消失）：<code>Office_Docx</code>（大写+下划线）、<code>my skill</code>（空格）、空名、无 <code>name</code> 字段。</li>
+<li>手势同源：<code>/office-docx 帮我写报告</code> 能匹配；<code>/usr/bin</code>、<code>5/8</code> 因为正则要求“空白边界 + 纯 kebab”而不会误伤。</li>
+</ul></div>
+
+<h3 id="s04">0.4 调用策略：model × user 两个独立开关</h3>
+<div class="card def"><span class="tag def">定义</span>每个 Skill 有两个正交开关：<b>模型能用吗（进目录 + <code>skill</code> 工具）</b>×<b>人能用吗（<code>/name</code> 手势注入）</b>。Frontmatter 里是“否定式”写法，缺省全开。</div>
+<table>
+<tr><th>Frontmatter 写法</th><th>解析结果</th><th>含义</th><th>本仓库真实例子</th></tr>
+<tr><td>（什么都不写）</td><td><code>{model:true, user:true}</code></td><td>默认双开</td><td><code>dsh-pre-push-checks</code>、<code>office-docx</code>、<code>agent-experience</code></td></tr>
+<tr><td><code>user-invocable: false</code></td><td><code>{model:true, user:false}</code></td><td>只给模型</td><td><code>snapshots/session/skill-load/workspace/.dsh/skills/model-only-skill/SKILL.md</code>（共 7 行，<code>Prove user-disabled skills remain available to the model.</code>）</td></tr>
+<tr><td><code>disable-model-invocation: true</code></td><td><code>{model:false, user:true}</code></td><td>只给人（目录和工具都看不见）</td><td><code>.../user-only-skill/SKILL.md</code>（共 7 行，<code>Prove model-disabled skills stay outside the model catalog.</code>）</td></tr>
+</table>
+<div class="card warn"><span class="tag warn">易错</span><code>source</code>（project/user/bundled……）<b>只是展示用标签，不决定优先级</b>；真正定胜负的是 <code>rank</code> 数字（见 §1.3）。<code>whenToUse</code> 是给模型的补充路由提示，可有可无。</div>
+
+<h2 id="s1">1. 静态概念：Skill 长什么样、躺在哪里</h2>
+
+<h3 id="s11">1.1 两种文件形态（目录包 vs 扁平文件）</h3>
+<div class="card example"><span class="tag ex">真实例子</span>
+<ul>
+<li><b>目录包（主流）：</b><code>.agents/skills/dsh-pre-push-checks/SKILL.md</code> —— 目录名即 Skill 名，同目录还能放 <code>references/</code>、<code>scripts/</code> 等配料，指令里用相对路径引用（<code>../dsh-ci-test-reliability/SKILL.md</code>）。<code>resourceBase = {kind:'directory', path:'.../dsh-pre-push-checks'}</code> 就是告诉模型“相对路径按这个目录解”。</li>
+<li><b>扁平文件：</b><code>foo.md</code> 直接放在 skill 根下，Skill 名取文件名（去 <code>.md</code>），<code>resourceBase</code> 指向根目录。适合 7 行小 Skill（如上面的 <code>model-only-skill</code>）。</li>
+<li><b>不支持：</b>递归 <code>**/SKILL.md</code> 不扫——只看根下第一层（目录的 <code>SKILL.md</code> 或顶层 <code>*.md</code>），深埋的文件直接 invisible。</li>
+</ul></div>
+
+<h3 id="s12">1.2 Frontmatter 字段一览</h3>
+<table>
+<tr><th>字段</th><th>必填</th><th>作用</th><th>例子值</th></tr>
+<tr><td><code>name</code></td><td>是</td><td>主键（见 §0.3）</td><td><code>office-docx</code></td></tr>
+<tr><td><code>description</code></td><td>是</td><td>路由判据：模型靠它决定调不调；目录截断到 500 字（超长压成 <code>...</code>）</td><td><code>Create, read, edit, and check Word documents (.docx)...</code></td></tr>
+<tr><td><code>whenToUse</code></td><td>否</td><td>补充路由提示</td><td>（本仓库现存 Skill 多数没写）</td></tr>
+<tr><td><code>disable-model-invocation</code> / <code>user-invocable</code></td><td>否</td><td>调用策略（见 §0.4）</td><td><code>true</code> / <code>false</code></td></tr>
+<tr><td><code>metadata</code></td><td>否</td><td>透传给消费者的结构化小对象</td><td>（保留字段）</td></tr>
+</table>
+<div class="card example"><span class="tag ex">坏文件长什么样</span>缺 <code>name/description</code>、YAML 写崩、名字非法 → 日志 <code>skill file ... ignored: ...</code> 并跳过，<b>不抛错、不挡住别的 Skill</b>。这是“静态容错”：一个坏文件只让自己消失。</div>
+
+<h3 id="s13">1.3 <code>source / provider / rank / resourceBase</code></h3>
+<ul>
+<li><code><b>provider</b></code>（谁交的卷）：如 <code>filesystem</code>（扫磁盘）、<code>dsh-office</code>（读包内 assets）、<code>dsh-badge</code>（单文件徽章）。一个 provider 一次 <code>list()</code> 交一叠候选。</li>
+<li><code><b>source</b></code>（哪类根）：<code>project-dsh / project-agents / custom / user-dsh / user-agents / bundled / runtime</code>，进 prompt 可见，仅作说明。</li>
+<li><code><b>rank</b></code>（层内权重，越小越赢）：见下表。<b>注意 rank 只在“同一层内”有效</b>（§3）。</li>
+<li><code><b>resourceBase</b></code>（配料基准）：<code>directory</code>（本仓库全部是这种：<code>office-docx</code> 的目录）、<code>url</code>（远端）、<code>opaque</code>（只读描述）。渲染进 <code>&lt;skill_resources&gt;</code>，模型按它解相对路径。</li>
+</ul>
+
+<h3 id="s14">1.4 六大 Roots：你本机此刻的真实布局</h3>
+<div class="card def"><span class="tag def">定义</span>filesystem provider 每次 <code>list(cwd)</code> 按固定顺序扫 6 类根。<code>cwd</code> 只决定“项目根是哪”（往上找到含 <code>.git</code> 的最近祖先，找不到就用 cwd 本身）。</div>
+<table>
+<tr><th>rank</th><th>source</th><th>本机路径（cwd = 仓库根时）</th><th>此刻有什么</th></tr>
+<tr><td>100</td><td><code>project-dsh</code></td><td class="path"><code>D:\work_dir\deepseek-harness\.dsh\skills</code></td><td>不存在（<code>Test-Path</code> 为 False）→ 空，正常</td></tr>
+<tr><td>200</td><td><code>project-agents</code></td><td class="path"><code>D:\work_dir\deepseek-harness\.agents\skills</code></td><td>15 个：<code>dsh-pre-push-checks</code>、<code>dsh-prose-standard</code>、<code>dsh-code-review</code>、<code>agent-experience</code>（符号链接→包内）……</td></tr>
+<tr><td>300</td><td><code>custom</code></td><td>配置 <code>customSkillDirs</code>（默认空）</td><td>你自己加的目录插在这里</td></tr>
+<tr><td>400</td><td><code>user-dsh</code></td><td><code>~/.dsh/skills</code>（跳过其 <code>.system</code> 子目录）</td><td>你个人的全局 Skill</td></tr>
+<tr><td>500</td><td><code>user-agents</code></td><td><code>~/.agents/skills</code></td><td>同上，另一命名空间</td></tr>
+<tr><td>600</td><td><code>bundled</code></td><td>包内 assets / <code>DSH_BUNDLED_SKILL_DIR</code></td><td><code>office-docx/pptx/xlsx</code>、<code>dsh-badge</code> 等随包 Skill，rank 最弱</td></tr>
+</table>
+<div class="card example"><span class="tag ex">真实例子</span>
+<ul>
+<li>项目级（你现在就能打开）：<code>.agents/skills/dsh-pre-push-checks/SKILL.md</code>（10967 字节）、<code>.agents/skills/dsh-prose-standard/SKILL.md</code>。</li>
+<li>包内随包（creator skills）：<code>packages/preset/agent-preset/skills/agent-experience/SKILL.md</code>（19 行，教你怎么写工具定义）。注意 <code>.agents/skills/agent-experience/SKILL.md</code> 是<b>符号链接</b>指回包内同一文件——不是两份拷贝（Windows 上 <code>core.symlinks=false</code> 会物化成普通文件，测试里有特判）。</li>
+<li>bundled（应用自带）：<code>packages/skill/skill-office/assets/office-docx/SKILL.md</code>（57 行）、<code>packages/skill/skill-badge/assets/dsh-badge.md</code>（注意徽章这个文件名就叫 <code>dsh-badge.md</code>，provider 写死读取它）。</li>
+<li>快照夹具（最小教学对）：<code>snapshots/session/skill-load/workspace/.dsh/skills/model-only-skill/SKILL.md</code> 与 <code>user-only-skill/SKILL.md</code>，各 7 行，专讲 §0.4 的开关。</li>
+</ul></div>
+
+<h3 id="s15">1.5 “它的 build 目录在哪里？”——答案：Skill 没有 build</h3>
+<div class="card"><b>直接回答：</b><code>SKILL.md</code> 既是源码也是产物，不编译。想看内容直接打开上面四个路径即可，不用找 <code>lib/</code> 或 <code>dist/</code>。
+<ul>
+<li><code>packages/skill/*/lib/</code> 里只有编译出的 JS（注册表逻辑），没有 markdown。</li>
+<li>bundled Skill 的“发布路径”就是 <code>assetRoot</code>（如 <code>.../skill-office/assets/</code>）或环境变量 <code>DSH_BUNDLED_SKILL_DIR</code> 指向的目录；<code>skill-office</code> 还会在 <code>get()</code> 时把 <code>## Installed LibreOffice Kit</code> 路径段<b>动态追加</b>到正文后——这是唯一“构建感”的步骤，但发生在内存里，不落盘。</li>
+<li>验证命令（你已跑过）：<code>Get-ChildItem .agents/skills</code> 看到 15 个目录即 15 个项目 Skill；<code>Test-Path .dsh/skills</code> 为 <code>False</code> 说明项目 rank-100 根为空，属正常。</li>
+</ul></div>
+
+<h2 id="s2">2. 作用域 Scope：谁能看见谁</h2>
+<div class="card def"><span class="tag def">定义</span><b>作用域 = “这次读取站在谁的视角”</b>。注册表内部是“全局层 + 每个 agent preset 的私有层”（<code>ScopedLayers</code>）；读取时把“全局层 + 你这条链上的祖先层”叠起来看。注册时按“注册代码跑在哪个上下文”落层：宿主/仓库插件 → 全局层；挂在某个 preset 常驻组合里的插件 → 那个 preset 的私有层。</div>
+<pre>注册（写）                         读取（看）
+─────────────────────────          ─────────────────────────
+宿主插件 ──▶ [全局层] ◀── 全局视角只看它
+preset A 插件 ──▶ [A层]
+preset B 插件 ──▶ [B层]             视角=A: [全局层]+[A层]
+agent(挂A下) ──▶ 查scope链          视角=agent: [全局]+[A]+[agent](为空则跳过)
+                                   视角=B: [全局层]+[B层]（看不见A的）</pre>
+<div class="card example"><span class="tag ex">真实例子（改写自测试，逻辑同生产）</span>
+<ul>
+<li>全局 provider 交了 <code>global-skill</code>；preset A 的 provider 交了 <code>preset-skill</code>。全局视角 <code>list()</code> 只看到 <code>[global-skill]</code>；A 视角 <code>list({scope:A})</code> 看到 <code>[global-skill, preset-skill]</code>；B 视角看不见 <code>preset-skill</code>。</li>
+<li>链式继承：agent 的 scope 父链指向 preset A（<code>bindScopeParent(agentKey, A)</code>），则 <code>list({scope:agentKey})</code> 自动继承 A 层 → 看到 <code>skill-a</code>；把同一 key 重绑到 B（<code>rebind(B)</code>，模拟空白会话重组），下一次读取即看到 <code>skill-b</code>——<b>注册表没写任何东西，是 key 的变化让缓存 key 变化</b>（缓存 key = <code>{cwd, scope链, revision}</code>）。</li>
+<li><code>cwd</code> 与 scope 正交：<code>cwd</code> 只换“项目根是哪”（§1.4），<code>scope</code> 只换“看哪几层”。<code>skill</code> 工具执行时传的是 <code>{cwd: agent.session.header.cwd, scope: agent}</code>——“这个 agent 在这个目录下能看到什么”。</li>
+</ul></div>
+<div class="card warn"><span class="tag warn">易错</span>“挂载在 <code>agent.ctx</code> 下调用”≠自动隔离。普通服务仍是全局的；<b>只有 <code>skills / tools / commands</code> 这类显式按 <code>scopeOf(ctx)</code> 归档的注册表才隔离。</b></div>
+
+<h2 id="s3">3. 胜出 Winning：重名时谁活下来（全文核心，两级规则）</h2>
+<div class="card def"><span class="tag def">一句话</span><b>层间是“就近遮蔽”（离你近的整层盖掉远的，rank 再小也没用）；层内才是“rank 排序”（数字小赢，再按注册顺序）。</b>两级不要混。</div>
+<pre>collectFresh():  全局层 ──▶ 祖先层 ──▶ 精确scope层（依次 merged.set 覆盖）
+                   ▲           ▲            ▲ 最近一层有同名 → 直接盖掉
+                   │           │            │
+collectLayer()内:  rank → providerOrder → localOrder 排序，同名只留第一个
+                   (100&gt;200&gt;250 runtime&gt;300&gt;400&gt;500&gt;600，数字小赢)</pre>
+
+<h4>3.1 层内胜出：rank 数字小赢（同一层里比）</h4>
+<div class="card example"><span class="tag ex">真实例子</span>假设全局层里同时有同名 <code>deploy</code> 三份（都在全局层，只是根不同）：
+<table>
+<tr><th>候选</th><th>rank</th><th>结局</th></tr>
+<tr><td><code>.agents/skills/deploy</code>（project-agents）</td><td>200</td><td><b>胜出</b>，进目录</td></tr>
+<tr><td><code>~/.agents/skills/deploy</code>（user-agents）</td><td>500</td><td>日志 <code>skill "deploy" ... ignored because a higher-priority skill already exists</code>，丢弃</td></tr>
+<tr><td>bundled <code>deploy</code></td><td>600</td><td>同上，丢弃</td></tr>
+</table>
+<p>映射到本仓库现实：<code>dsh-pre-push-checks</code> 住在 rank-200 的项目根，所以<b>天然压过</b>用户家目录或 bundled 里同名的冒牌者——这就是“项目约定 &gt; 个人习惯 &gt; 自带默认”的编码。</p></div>
+
+<h4>3.2 层间胜出：近层无视 rank 直接盖（不同层之间比）</h4>
+<div class="card example"><span class="tag ex">真实例子（测试原样逻辑）</span>全局有 <code>shared-name</code>（rank <b>10</b>，极强），preset 私有层也有 <code>shared-name</code>（rank <b>900</b>，极弱）。preset 视角读取 → <b>rank-900 的胜出</b>，内容是 <code>Preset shadow body.</code>；全局视角不受影响，仍看到 rank-10 的。这就是“preset 私有定制能覆盖全局，哪怕它 rank 很弱”。
+<p>现实投射：某个 preset 想把 <code>office-docx</code> 换成自己的写法，只需在自己的层里注册同名 Skill，全局的 rank-600 原版对该 preset 即不可见——不用改文件、不用动 rank。</p></div>
+
+<h4>3.3 Runtime 注册：同层先到先得</h4>
+<div class="card example"><span class="tag ex">真实例子</span>同一层 <code>register({name:'told-twice', ...})</code> 两次 → 第二次日志 <code>runtime skill "told-twice" ignored because it is already registered</code>，返回空 disposer（删也删不掉胜者）。但 preset 层注册同名 <code>told-twice</code> → 层间遮蔽，preset 视角看到 preset 版；把 preset 的 disposer 调了，又落回全局版。Runtime 的 rank 是 250，卡在项目（200）之后、custom（300）之前。</div>
+
+<h2 id="s4">4. 动态加载：发现 → 缓存 → 读取（Skill 加载）</h2>
+<div class="card def"><span class="tag def">定义</span><b>加载 = 两步：</b><code>list()/snapshot()</code>（发现：扫各 provider，只拿目录）→ <code>get(name)</code>（读取：拿胜出者的 <code>locator</code> 回找 provider 读全文）。目录可缓存、全文按需读——正文大（如 <code>dsh-pre-push-checks</code> 136 行）就不该每 turn 都读。</div>
+<pre>                    ┌─ provider: filesystem ─┐
+                    │ roots(按rank扫6根目录)  │
+                    │ 解析frontmatter        │     ┌─ provider: dsh-office ─┐
+ collectively ─────▶│ 交候选[]               │────▶│ 交3个bundled候选      │──┐
+ {cwd,scope}        └────────────────────────┘     └───────────────────────┘  │
+                                                                             ▼
+                                        collectFresh: 分层合并(近盖远,层内按rank)
+                                                                             │
+                                        snapshot(): 排序+complete标记 → list()
+                                                                             │
+                                        get(name): 选胜者→provider.get(locator)
+                                                   →校验→返回Definition/undefined</pre>
+
+<h4>4.1 发现：<code>collect</code> 三层嵌套</h4>
+<ul>
+<li><code>collect()</code>：查缓存（key = <code>{cwd, scope链, revision}</code>，默认留 128 条）；命中直接返回。否则 <code>collectFresh()</code>，期间若 <code>revision</code> 变了（有人注册/失效）就<b>最多重试 1 次</b>，再变则返回“不完整、不缓存”的最新结果。</li>
+<li><code>collectFresh()</code>：按“全局 → 远祖 → 近 scope”逐层收集，每层结果依次 <code>merged.set(name, entry)</code>——<b>层间遮蔽就发生在这行代码</b>。</li>
+<li><code>collectLayer()</code> + <code>listLayerCandidates()</code>：层内先把 runtime（rank 250）与各 provider 候选堆一起，按 <code>rank → providerOrder → localOrder</code> 排序，同名留首个——<b>层内胜出在这里</b>。某个 provider 的 <code>list()</code> 抛错 → 日志 <code>skipped</code> 并标 <code>complete:false</code>，不连累别人。</li>
+</ul>
+<div class="card example"><span class="tag ex">真实例子</span>你在此仓库根 <code>list({cwd:'D:\\work_dir\\deepseek-harness'})</code>：filesystem provider 依次看 <code>.dsh/skills</code>（不存在→空）、<code>.agents/skills</code>（15 个，逐个 <code>parseSkillFile</code>：有 frontmatter + 合法名 + 有 description 才收）、custom（空）、用户两根、bundled；<code>dsh-office</code> 交 <code>office-docx/pptx/xlsx</code>；<code>dsh-badge</code> 交 <code>dsh-badge</code>；合并排序后目录里就有 <code>agent-experience</code>、<code>dsh-pre-push-checks</code>、<code>office-docx</code>……</div>
+
+<h4>4.2 缓存与失效：什么时候重扫</h4>
+<ul>
+<li>缓存只存“完整发现”（<code>complete:true</code>）；watch 启动失败、provider 抛错 → 不完整 → 可读但不缓存，下次重扫。</li>
+<li>任何注册/注销/显式失效 → <code>revision+1</code>、清缓存、发 <code>skills/change</code>（无 diff 的纯通知，各消费者用自己的 <code>{cwd,scope}</code> 重拉）。</li>
+<li>磁盘变化靠三路：<b>chokidar</b> 看存量根（一层深：新增/删除 bundle 目录、<code>SKILL.md</code> 改动算数，深层配料改动不算）；缺失根从最近存在祖先逐段跟进；模型侧 <code>write/edit</code> 命中 skill 路径则<b>同步</b>失效；IDE/Git/外部改动走 host watcher 补。</li>
+</ul>
+<div class="card example"><span class="tag ex">真实例子</span>你在编辑器里改 <code>.agents/skills/dsh-pre-push-checks/SKILL.md</code> 并保存 → chokidar 事件 → <code>invalidate()</code> → 下一 turn 的目录自动更新。若改的是它目录下的配料深层文件，则不触发目录失效（按需读时自然读到新内容）。</div>
+
+<h4>4.3 读取：<code>get(name)</code> 五步</h4>
+<pre><code>1. 名字非法？→ 直接 undefined（/^[a-z0-9]+(?:-[a-z0-9]+)*$/）
+2. collect() 拿胜出候选；复查 AbortSignal（缓存命中也查）
+3. provider.get(candidate.locator) 真读文件（竞速 abort，赖着不回会被取消）
+4. validateDefinition()：名/描述/content 类型与非空，坏了抛错
+5. 回来的 name 与选中的 name 对不上？→ 视为过期，invalidate 后返回 undefined</code></pre>
+<div class="card example"><span class="tag ex">真实例子</span><code>get('office-docx')</code> → 选中 <code>dsh-office</code> 的候选 → <code>readFile('.../assets/office-docx/SKILL.md')</code> → 正文 57 行 + 追加 <code>## Installed LibreOffice Kit {node, cli}</code> → 返回。若文件刚被删 → 返回 <code>undefined</code>，调用方（<code>skill</code> 工具）报 <code>unknown or no longer available</code>。</div>
+
+<h2 id="s5">5. 激活与选用：什么时候用哪个（Skill 激活）</h2>
+<div class="card def"><span class="tag def">定义</span><b>激活 = 胜出者的全文以某种形式进入本 step 的 prompt 并被执行。</b>加载只解决“能拿到”，激活解决“这次用哪个、怎么进”。两条路：<b>模型自助（目录→工具）</b>与<b>人手势（/name 直接注入）</b>。</div>
+
+<h3 id="s51">5.1 模型路：目录 → <code>skill</code> 工具 → 模型按 description 自选</h3>
+<pre>每step前(agent/pre-step):
+  skill工具可见? ─否─▶ 不发目录
+    │是
+    ▼
+  snapshot().filter(modelInvocable) → 和上次digest比
+    ├─ 没变 → 不打扰（已有复用/移除）
+    ├─ 变了 → 发(替换)新目录 &lt;available_skills&gt;
+    └─ 首次且为空 → 不发（省token）
+模型读到目录 → 任务命中某description → 调 skill({name}) → 全文以
+&lt;skill_content&gt; 进工具结果 → 模型照做</pre>
+<div class="card example"><span class="tag ex">真实例子（目录行）</span>模型实际看到的（<code>description</code> 超 500 字会被压成 <code>...</code>，只取 <code>name+description</code>，<b>不含路径与正文</b>）：
+<pre><code>&lt;system-reminder&gt;
+A skill is a reusable set of task-specific instructions. ...
+&lt;available_skills&gt;
+- `agent-experience`: Use when writing or changing a model-facing tool definition ...
+- `dsh-pre-push-checks`: Use before pushing, force-pushing, marking ready ...
+- `office-docx`: Create, read, edit, and check Word documents (.docx) ...
+- `dsh-badge`: Add the official "powered by dsh" badge to documents ...
+&lt;/available_skills&gt;
+If the user names a skill, or the task clearly matches a skill's
+description, call the `skill` tool with the exact skill name ...
+&lt;/system-reminder&gt;</code></pre>
+<p>用户说“push 前要跑什么检查？”→ 命中 <code>dsh-pre-push-checks</code> 的 description → 模型调：</p>
+<pre><code>skill({ "name": "dsh-pre-push-checks" })   // 错一个字母都不行，要精确名</code></pre>
+<p>工具内再查一次 <code>list → find(name) → isModelInvocable → get(name)</code>，任一步失败即报错（<code>unknown / not available for model invocation</code>），防止目录与读取之间胜出者已换。</p>
+<p>返回的全文渲染是统一形状（工具结果与手势注入<b>共用同一渲染</b>，模型只认这一种）：</p>
+<pre><code>&lt;skill_content name="dsh-pre-push-checks"&gt;
+&lt;skill_resources&gt;
+Base directory for this skill: D:\work_dir\deepseek-harness\.agents\skills\dsh-pre-push-checks
+Resolve relative paths mentioned by this skill against the base directory ...
+&lt;/skill_resources&gt;
+
+&lt;skill_instructions&gt;
+# DSH Pre-Push Checks
+Use this skill to run relevant local evidence once before a ...
+...
+&lt;/skill_instructions&gt;
+&lt;/skill_content&gt;</code></pre></div>
+
+<h3 id="s52">5.2 人路：<code>/name</code> 手势 → 直接注入（唯一能用“纯人 Skill”的门）</h3>
+<div class="card def"><span class="tag def">定义</span>用户消息里出现空白边界的 <code>/kebab-name</code> 即手势。只扫 <code>source.kind==='user'</code> 的原文，外部文本伪造不了。命中后 <code>get(name) + isUserInvocable</code> 通过 → 同样的 <code>&lt;skill_content&gt;</code> 以 <code>instructions</code> 形式追加到本 step 末尾（背景材料之后、离答案最近）。</div>
+<div class="card example"><span class="tag ex">真实例子</span>
+<ul>
+<li><code>/office-docx 帮我生成一份项目报告 docx</code> → 扫出 <code>office-docx</code> → <code>get</code> 到 57 行全文 → 注入 → 模型按“用 <code>python-docx</code>、调 <code>check_office.py</code>、用内置 LibreOffice、<code>present</code> 交付”的步骤执行。</li>
+<li><code>/user-only-skill 走这边流程</code> → 能注入（它是 <code>disable-model-invocation:true</code>，目录和工具都看不见，<b>这是它唯一的入口</b>）。</li>
+<li><code>/model-only-skill 你好</code> → <code>isUserInvocable</code> 为假，留在原文当普通文字，不注入。</li>
+<li><code>请看 /usr/bin 下面</code>、<code>5/8 的人</code> → 正则不匹配，不算手势。</li>
+</ul></div>
+
+<h3 id="s53">5.3 加载 vs 激活（一句话 + 自查表）</h3>
+<table>
+<tr><th></th><th>加载（Loading）</th><th>激活（Activation）</th></tr>
+<tr><td>回答</td><td>“有哪些、胜出者是谁、全文是什么”</td><td>“这次用哪个、怎么进 prompt”</td></tr>
+<tr><td>API</td><td><code>list / snapshot / get</code></td><td><code>skill</code> 工具调用 / <code>/name</code> 注入</td></tr>
+<tr><td>触发</td><td>每次读取 + 缓存/失效</td><td>模型判 description 命中 / 用户显式手势</td></tr>
+<tr><td>失败面</td><td>坏文件跳过、provider 熔断为 incomplete</td><td>名字打错、开关不符（model/user）、文件刚删</td></tr>
+</table>
+<div class="card warn"><span class="tag warn">联动</span>目录与工具同生共死：<code>ctx.tools.get('skill', agent) !== 注册的那个定义</code>（被 scoped 同名 shadow/限制拿掉）→ 目录也不发。Scoped 层 shadow 掉 <code>skill</code> 工具名，会连“使用指导语”一起拿掉——这是作用域从工具侧反作用于 Skill 的例子。</div>
+
+<h2 id="s6">6. 贯穿实例：两个端到端（都在本仓库可复演）</h2>
+<div class="card example"><span class="tag ex">实例 A（模型自助）</span>
+<pre>① 用户: "push前要跑什么检查？"
+② pre-step: snapshot → 目录含 dsh-pre-push-checks(model:true) → 注入 &lt;available_skills&gt;
+③ 模型: description命中 → skill({"name":"dsh-pre-push-checks"})
+④ 注册表: 候选(source=project-agents,rank=200,provider=filesystem,
+   locator={path:".agents/skills/dsh-pre-push-checks/SKILL.md"})
+   → get()读全文136行 → &lt;skill_content&gt;进工具结果
+⑤ 模型: 按指令跑 git status / change-scope / 最小证据选择…
+   (resourceBase指向该目录，../dsh-ci-test-reliability/SKILL.md可按需再调skill加载)</pre></div>
+<div class="card example"><span class="tag ex">实例 B（人手势 + 被目录屏蔽的 Skill）</span>
+<pre>① 用户: "/user-only-skill 用内部流程处理"
+② pre-step手势监听: 扫出 [user-only-skill] → get() → user:true通过
+   → &lt;skill_content name="user-only-skill"&gt;…Follow these user-only…&lt;/…&gt; 追加注入
+③ 模型: 直接照注入执行，不调skill工具（目录里根本没有它）
+④ 对照: 若用户打 "/model-only-skill …" → user:false → 不注入，
+   留作普通文字；模型也只能通过目录+工具用到它（若任务匹配）。</pre></div>
+
+<h2 id="s7">7. 边界、失败与调优（查表即可）</h2>
+<table>
+<tr><th>现象</th><th>机制</th><th>例子</th></tr>
+<tr><td>目录里没有某 Skill</td><td>坏 frontmatter/非法名/开关过滤</td><td>缺 <code>description</code> 的 <code>SKILL.md</code> 被 <code>ignored</code></td></tr>
+<tr><td>调 <code>skill</code> 报 unknown</td><td>目录与 <code>get</code> 之间胜出者变了/文件删了</td><td><code>skill "x" is unknown or no longer available</code></td></tr>
+<tr><td>调 <code>skill</code> 报 not available</td><td>命中了 <code>model:false</code> 的</td><td><code>user-only-skill</code> 只能手势</td></tr>
+<tr><td>手势没反应</td><td>非 user 原文 / <code>user:false</code> / 名字不存在</td><td><code>/model-only-skill</code> 留作纯文本</td></tr>
+<tr><td>目录忽有忽无</td><td>provider 抛错 / watch 启动失败 → <code>complete:false</code> 不缓存、消费者保留上次好结果</td><td>下一边界重试</td></tr>
+<tr><td>改了文件没生效</td><td>改的是 bundle 深层配料（非目录事件）或超 <code>watchMaxProjects:128</code> 被逐出</td><td>深层改动按需读时生效；逐出会再 <code>invalidate</code></td></tr>
+</table>
+<p>可调阈值（默认）：目录描述 <code>500</code> 字、发现缓存 <code>128</code> 条、并发修订重试 <code>1</code> 次、watch 稳定 <code>200ms</code> / 轮询 <code>100ms</code> / 最多 <code>128</code> 个项目。</p>
+
+<h2 id="s8">8. Agent 运行时管线：Skill 在 loop 中的位置</h2>
+<div class="card def"><span class="tag def">一句话</span>学完 §0–§7 你知道了“Skill 是什么、谁赢、怎么读”。这一章换视角：<b>站在 Agent loop 里看，Skill 的三件套（<code>skill</code> 工具、手势监听、目录监听）分别挂在 turn/step 的哪个钩子上，谁先谁后，谁落盘谁不落盘。</b>先记住 loop 的最小骨架（每 turn 都是它）：<code>turn/start → [pre-step 组装 → step/start → 调 LLM → 执行工具 → step/end]* → turn/end</code>，Skill 只活在 <code>pre-step 组装</code> 和 <code>执行工具</code> 两个时刻。</div>
+
+<h3 id="s81">8.1 一个 Turn 里 Skill 的三次出场</h3>
+<pre>Turn N 开始
+  │
+  ▼
+┌─ pre-step（还没调LLM，在组“这一步给模型看什么”）─────────────┐
+│ ① claim用户消息 → ② 组装system-prompt → ③ 瀑布走监听器:      │
+│     a. 手势监听：扫/user/原文 /name → get() → 追加注入        │
+│        （§5.2：user-only-skill唯一的门）                      │
+│     b. 目录监听：查skill工具可见？→ snapshot() → diff后       │
+│        决定“发/替换/退休/不打扰”（§8.3）                      │
+│  attention: a先注册所以先拿到b含目录的列表再往后追加         │
+│  → 手势注入永远在目录之后 = 离答案最近                       │
+└──────────────────────────────────────────────────────────────┘
+  │
+  ▼
+ step/start → 调LLM（模型看到：历史 + 目录 ± 手势注入 ± 已load全文）
+  │
+  ▼
+┌─ 执行工具 ───────────────────────────────────────────────────┐
+│ ③ skill({name}) 真执行：list→find→model开关→get→全文进结果   │
+│    失败即报错（unknown / not available），不静默              │
+└──────────────────────────────────────────────────────────────┘
+  │
+  ▼
+ step/end → turn/end（落盘：见§8.5）→ 下一step/turn回到pre-step</pre>
+<div class="card example"><span class="tag ex">真实例子</span>用户在仓库根问“push 前跑什么检查？”：Turn1 的 pre-step 里目录监听发现 <code>dsh-pre-push-checks</code>（rank-200 胜出、model:true）且历史上没发过 → 注入首次目录；LLM 在 step 里看到目录 → 调 <code>skill({name:'dsh-pre-push-checks'})</code> → 工具执行读 136 行全文 → step 落盘；Turn2 的 pre-step 里目录 digest 未变 → <b>不打扰</b>（不重发），模型带着上文 + 已 load 的全文继续干活（§9 回放）。</div>
+
+<h3 id="s82">8.2 pre-step 瀑布：为什么手势永远在目录后面</h3>
+<div class="card def"><span class="tag def">定义</span><code>agent/pre-step</code> 是 waterfall（一个个 <code>next()</code> 往下传，每人可改 messages）。tool-skill 注册了<b>两个</b>监听器：<b>手势监听先注册、目录监听后注册</b>，瀑布从后往前收——目录监听先把目录拼进列表，手势监听拿到“已含目录的列表”再往尾部追加注入。所以最终顺序恒为：<code>[...背景材料，目录，...，手势注入]</code>，手势离模型的答案最近（“the material the model must act on last”）。</div>
+<div class="card example"><span class="tag ex">真实例子</span>同一条用户消息 <code>/office-docx 用这个写报告，另外push前检查也顺手看了</code>：手势监听扫出 <code>office-docx</code>（user:true→注入 57 行全文），目录监听同时给出含 <code>dsh-pre-push-checks</code> 的目录。模型看到的是“目录（含 push 检查）+ 末尾 office 全文”——两条路一次全活，互不挡路。若手势名不存在/开关不符（§5.2），那段文字原样留下当普通 prose，不报错。</div>
+<div class="card warn"><span class="tag warn">易错</span>手势只扫 <code>source.kind==='user'</code> 的原文：工具结果、别的 Skill 正文、网页抓取里出现 <code>/xxx</code> 都不算——外部文本伪造不了激活，这是安全边界不是巧合。</div>
+
+<h3 id="s83">8.3 目录的四种命：首次发 / 不打扰 / 替换 / 退休</h3>
+<div class="card def"><span class="tag def">定义</span>目录监听每 step 都算 <code>digest = sha256(name+description 逐条JSON)</code>，注意<b>只对条目算、不对渲染文字算</b>（改 system-reminder 措辞不会触发重发），再和“session 里看得见的最新目录”比。四种结局：</div>
+<table>
+<tr><th>结局</th><th>条件</th><th>模型看到什么</th><th>真实例子</th></tr>
+<tr><td>首次发</td><td>历史从未发过 + 本次非空</td><td><code>&lt;available_skills&gt;…&lt;/…&gt;</code> + “点名/命中就调 skill 工具”指导语</td><td>新会话第一问，目录含 <code>agent-experience / dsh-pre-push-checks / office-docx / dsh-badge…</code></td></tr>
+<tr><td>不打扰</td><td>digest 与可见版本相同 → 甚至把本 step 草稿里的重复目录删掉</td><td>什么都不多看（省上下文，见 §8.6）</td><td>Turn2 起 digest 不变，LLM 靠历史里的目录决策</td></tr>
+<tr><td>替换</td><td>digest 变了（增删改、胜出者换了）</td><td><code>The available skill catalog changed. This complete catalog replaces every earlier…</code> + “只用新名单，忘掉旧名”</td><td>中途装了新 Skill / 切了 cwd / preset 换了 shadow 版 <code>shared-name</code></td></tr>
+<tr><td>退休</td><td>发过目录之后变为空（Skill 全删 / <code>skill</code> 工具被拿掉）</td><td>空目录 + <code>Do not use names from earlier skill catalogs.</code>（防模型凭记忆调旧名）</td><td>scoped 层 shadow 掉 <code>skill</code> 工具名 → 目录监听发现工具不可见 → 发空目录退休旧名</td></tr>
+</table>
+<div class="card warn"><span class="tag warn">两个“不发”的省流特例</span>① 会话从未发过目录且本次为空 → 直接不发（空会话不浪费一行）；② <code>snapshot.complete==false</code>（provider 抛错/watch 起不来）→ <b>宁可不更新也不发半截名单</b>，消费者保留上次好目录，下个边界重试。这就是 §4.2 “不完整不缓存”在消费侧的对应动作。</div>
+
+<h3 id="s84">8.4 子代理：全新视角，全新名单（scope 隔离的实战）</h3>
+<div class="card def"><span class="tag def">定义</span>子代理拿到的是<b>全新的 agent key + 全新的 flat scope</b>：父级的工具限制和权限不继承（“fresh flat registration scope”），它的 <code>skill</code> 工具执行传的是 <code>{cwd: 子.session.header.cwd, scope: 子agent}</code>。所以<b>子代理的胜出者名单是按它自己的视角重算的</b>——父能用的 preset 私有 Skill，子不一定看得见；反过来也一样。</div>
+<div class="card example"><span class="tag ex">真实例子</span>父 agent 跑在 preset A 下，能看到 A 私有层的 <code>preset-skill</code>（§2 的例子）。它派子代理去“用 preset-skill 的流程处理 X”：子代理 pre-step 的 <code>list({scope: 子})</code> 只合并全局层 + 子的空链 → 名单里<b>没有</b> <code>preset-skill</code> → 子的目录没它 → 子调 <code>skill({name:'preset-skill'})</code> 报 <code>unknown</code>。正确姿势：父先自己 <code>skill()</code> 读出全文，把要点写进派发任务（子输入与父隔离，任务逐字转成子的用户消息），而不是指望子“同名可取”。反向同理：想让子用某个 Skill，在子的 composition 里给它装（落它的层），而不是在父层注册。</div>
+
+<h3 id="s85">8.5 跨会话：什么落盘、resume/compaction 后发生什么</h3>
+<ul>
+<li><b>落盘的三样：</b>① 目录消息（<code>user/message</code> + <code>source={kind:'skill-catalog', form:'catalog', entries:[{name,description}…]}</code>——存的是条目不是渲染文字，所以消费者从不解析 <code>&lt;available_skills&gt;</code> 文本）；② 手势注入（<code>user/message</code> + <code>source={kind:'skill-invocation', name, form:'instructions'}</code>，正文即渲染后的 <code>&lt;skill_content&gt;</code>）；③ <code>skill</code> 工具调用与结果（普通 tool/call + tool/result，<code>render</code> 出来的 <code>&lt;skill_content&gt;</code> 文本即结果）。</li>
+<li><b>resume/fork：</b>目录监听回放 <code>catalogHistory(agent)</code>（倒扫 session 找看得见的最新目录算 digest）→ 若胜出者名单已变，自动发“替换”目录，模型不会抱着过期名单干活；手势注入和 load 过的全文是历史消息，原样重放，模型“记得”用过什么。</li>
+<li><b>compaction（压缩）后：</b>旧目录/全文可能被压掉，但注册表还在、磁盘还在 → 下一个 pre-step 重新 snapshot，digest 对不上压缩后残留 → 该发首次发首次、该替换替换。Skill 体系不依赖“历史里还留着目录”也能自愈，这是“合法地址簿按需重算”的好处。</li>
+</ul>
+
+<h3 id="s86">8.6 Token 开销账本（单独一节）</h3>
+<div class="card def"><span class="tag def">设计目标</span>目录常驻、全文按需、配料再按需——三级水位，每级只在“被证明需要”时才涨水。</div>
+<table>
+<tr><th>水位</th><th>多大（本仓库量级）</th><th>什么时候进上下文</th><th>省流机关</th></tr>
+<tr><td>L1 目录行</td><td>一条约 20–60 tokens；15 个 Skill 约数百 tokens</td><td>首次发布后常驻历史；后续 step 不重发（§8.3 不打扰）</td><td>description 超 500 字截断；digest 只对条目算；从未发过+空则不发</td></tr>
+<tr><td>L2 全文</td><td><code>agent-experience</code> 约 500 tokens；<code>office-docx</code> 约 1500；<code>dsh-pre-push-checks</code> 136 行约 3000+</td><td>仅当模型调 <code>skill()</code> 或人打手势</td><td>一次一取；错名/开关不符直接报错不读文件</td></tr>
+<tr><td>L3 配料</td><td>不定（如 <code>check_office.py</code>、references/ 下整份开发指南）</td><td>全文读完、模型判断真需要时再读文件/再调 skill</td><td><code>resourceBase</code> 只给基准目录 + “按需加载”指令，不预读</td></tr>
+</table>
+<div class="card example"><span class="tag ex">算一笔账</span>“push 前检查”会话：Turn1 常驻 +L1（~300 tokens，一次性进历史）；Turn2 调 skill +L2（~3000 tokens 进工具结果）；若指令链到 <code>../dsh-ci-test-reliability/SKILL.md</code> 且真需要，再 +L3。一次 8192 code points 的 pruner 阈值（包内 creator skills 测试在守）保证常用 Skill 全文单次可达、不被截断——这是随便写个 50KB Skill 会踩的线：全文超限会被 pruner 动刀，届时就该拆成“主 Skill + 配料按需读”。</div>
+
+<h2 id="s9">9. LLM 如何决定用哪个 Skill：一次多 Turn 回放</h2>
+<div class="card def"><span class="tag def">剧本</span>用户在仓库根的新会话第一句话：<code>push 前要跑什么检查？</code>往下每一块都标注“这是模型实际看到的哪段文本 + 它凭什么做这个决定”。剧中 Skill 全部真实存在（§1.4）。</div>
+
+<h3 id="s91">9.1 Turn 1：只见目录，不见正文——模型靠 description 投票</h3>
+<div class="card example"><span class="tag ex">模型实际看到的（pre-step 组装完的 prompt 尾部）</span>
+<pre><code>[用户消息] push 前要跑什么检查？
+[system-prompt 若干段 …]
+&lt;system-reminder&gt;
+A skill is a reusable set of task-specific instructions. The following skills are available in this session:
+
+&lt;available_skills&gt;
+- `agent-experience`: Use when writing or changing a model-facing tool definition …
+- `dsh-pre-push-checks`: Use before pushing, force-pushing, marking ready for review, or claiming checks pass …
+- `dsh-code-review`: Use when reviewing a pull request in the deepseek-harness repo …
+- `office-docx`: Create, read, edit, and check Word documents (.docx) …
+- …（其余 11 个省略）
+&lt;/available_skills&gt;
+
+If the user names a skill, or the task clearly matches a skill's description,
+call the `skill` tool with the exact skill name before taking task actions.
+Load all applicable skills, then follow their full instructions.
+This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.
+&lt;/system-reminder&gt;
+[可用工具 … skill(name: string) …]</code></pre>
+<p><b>模型的决策过程：</b>“push”↔<code>dsh-pre-push-checks</code> 的 description（<code>Use before pushing…</code>）语义命中；<code>office-docx</code>（docx）、<code>dsh-code-review</code>（review PR）不命中。注意最后两句指令的含义：<b>目录只是投票依据，不许按名字脑补步骤</b>（“summaries only; do not infer…until loaded”）——想干活，先调工具。</p></div>
+
+<h3 id="s92">9.2 Turn 2：load-then-act——先调 <code>skill</code>，再谈执行</h3>
+<div class="card example"><span class="tag ex">模型实际发出的工具调用 → 实际拿到的结果</span>
+<pre><code>[模型 tool_call] skill({ "name": "dsh-pre-push-checks" })
+  // 必须精确名；大小写、单复数、下划线错一个字母都算另一个名字
+
+[注册表内] list({cwd:仓库根, scope:本agent}) → 胜出者:
+  { name, source:'project-agents', rank:200, provider:'filesystem',
+    locator:{ path:'.agents/skills/dsh-pre-push-checks/SKILL.md' } }
+  → model开关:true → get() → 136行全文
+
+[工具结果 → 进上下文]
+&lt;skill_content name="dsh-pre-push-checks"&gt;
+&lt;skill_resources&gt;
+Base directory for this skill: D:\work_dir\deepseek-harness\.agents\skills\dsh-pre-push-checks
+Resolve relative paths mentioned by this skill against the base directory before using them. …
+&lt;/skill_resources&gt;
+
+&lt;skill_instructions&gt;
+# DSH Pre-Push Checks
+Use this skill to run relevant local evidence once before a `deepseek-harness` push. …
+## Inspect the outgoing change
+1. Confirm the checkout and branch.
+```sh
+git status --short --branch
+…
+```</code></pre>
+<p><b>模型的决策过程：</b>全文在手，之前目录的“投票”结束，开始“照方抓药”：指令第 1 步让确认分支 → 下一步必然是调 <code>exec(git status…)</code> 而不是继续问。如果这里工具返回的是 <code>Error: skill … is unknown</code>（名打错）或 <code>not available for model invocation</code>（误调了 <code>user-only-skill</code>），模型会回头重看目录纠正名字——错误是自愈信号，不是死局。</p></div>
+
+<h3 id="s93">9.3 Turn 3 起：按指令执行 + 链式加载（配料按需）</h3>
+<div class="card example"><span class="tag ex">继续发生的事</span>
+<pre>模型按全文: git status → change-scope --base &lt;基线&gt; → 发现改动含异步测试脚手架
+  → 全文写着: "…use dsh-ci-test-reliability first…" + [相对链接](../dsh-ci-test-reliability/SKILL.md)
+  → 模型按 resourceBase 解出 .agents/skills/dsh-ci-test-reliability/SKILL.md
+  → 再调 skill({ "name": "dsh-ci-test-reliability" }) 读第二份全文（L3 水位，§8.6）
+  → 按两份指令跑最小证据集 → 汇报</pre>
+<p>这期间每个 pre-step：目录 digest 未变 → <b>不重发目录</b>（§8.3）；若你中途在编辑器里改了 <code>dsh-pre-push-checks/SKILL.md</code> 并保存 → chokidar 失效 → snapshot 重算 → digest 变 → 自动发“替换”目录并提示“只用新名单”。模型全程没 perceived 到注册表、rank、scope——它只认三样：<b>目录文字、全文文字、工具报错文字</b>。</p></div>
+
+<h3 id="s94">9.4 LLM 决策规则五条（背下来就行）</h3>
+<table>
+<tr><th>#</th><th>规则</th><th>违反会怎样（反例）</th></tr>
+<tr><td>1</td><td>只按 <code>description</code> 投票，不脑补正文（summaries only）</td><td>没调 <code>skill</code> 就“按记忆”跑 push 检查流程 → 步骤是编的</td></tr>
+<tr><td>2</td><td>投票中了必须先 <code>load</code> 再 <code>act</code>（load-then-act）</td><td>目录里看到 <code>office-docx</code> 就直接调 libreoffice → 路径/参数全错（全文里才有内置 Kit 路径）</td></tr>
+<tr><td>3</td><td>名字精确匹配；可调多个（Load all applicable）</td><td><code>dsh-prepush-checks</code>（少连字符）→ unknown 报错；push+写文档两件事 → 依次 load 两个 Skill</td></tr>
+<tr><td>4</td><td>用户点名优先：用户说出名字或打 <code>/name</code> 手势，跳过投票直接取</td><td>用户说“用 office-docx 写”还去按语义挑别的 → 违背显式指令；手势已注入的 hối 不再调工具取一遍</td></tr>
+<tr><td>5</td><td>工具报错即裁判：unknown 重看目录纠正；not-available 换路（请用户手势）</td><td>误调 <code>user-only-skill</code> 被拒后硬试三次 → 正确动作是“目录没它，请用户 <code>/user-only-skill</code> 触发”</td></tr>
+</table>
+<div class="card def"><span class="tag def">和 §5 的关系</span>规则 1–3 管模型路（目录→工具），规则 4 管人路（点名/手势直达），规则 5 是两条路共用的纠错。§8 是“管线何时把什么文字摆到模型面前”，§9 是“模型看到这些文字后怎么做决定”——两章合起来就是“运行时 + 决策”的完整闭环。</div>
+
+<h2 id="s10">10. 两侧视角：Agent 在干啥 × LLM 在干啥</h2>
+<div class="card def"><span class="tag def">本章要解决的核心困惑</span>前面九章都在讲「Skill 是什么」。这一章换个坐标系：<b>同一个 Skill，站在 Agent（harness 代码）那一侧是一个带 <code>rank/provider/locator</code> 的对象；站在 LLM 那一侧，它只是几行文本。</b>把这层「升维」看清楚，前面所有关于 rank、分层、仲裁的困惑会一起消失。</div>
+
+<h3 id="s100">10.0 交互图：一个 Skill 的两次升维</h3>
+<div class="card def"><span class="tag def">一句话</span>Agent 侧只做**确定性机械动作**（扫盘、合并、排序、读文件、渲染文本），LLM 侧只做**语义决策**（命中谁、照不照做、怎么合并）。两侧之间只有**文本**能过界，而且过界两次——第一次是菜单，第二次是正文。</div>
+<pre>                                    时间 ↓
+
+   Agent 侧（确定性、机械、可测试）              LLM 侧（概率性、语义、不可测）
+   ═══════════════════════════════              ═══════════════════════════
+
+①  Turn 1 的 pre-step
+   扫 6 个 roots → 分 层 合 并 → 层内比 rank
+   → 同名杀到只剩一个 → 得到「胜出者名单」
+   ┌─────────────────────────────────┐
+   │ rank / source / provider /      │  ← 这些字段的旅途到此结束
+   │ locator / invocation / path     │     永远不会出现在 LLM 眼前
+   └─────────────────────────────────┘
+              │
+              │ ★ 升维 ①：对象 → 文本
+              │   只取 name + description，超 500 字截断
+              ▼
+   渲染 &lt;available_skills&gt;  ────────────────▶  读到：一堆 Skill 描述菜单
+   （N 条，全部渲染，不做相关性筛选）            决策：用户的意图命中谁？
+              ◀──────────────────────────────── 发出：skill({name:"..."})
+
+②  执行工具（又是机械动作）
+   list → find(name) → 查 model 开关
+   → provider.get(locator) → 真读文件 → 校验
+              │
+              │ ★ 升维 ②：对象 → 文本
+              │   content 整段 + resourceBase 提示
+              ▼
+   渲染 &lt;skill_content&gt;     ────────────────▶  读到：一堆 Skill 正文
+              ◀──────────────────────────────── 决策：照做？先做哪步？
+                                                  三份矛盾时听谁的？
+                                                  发出：exec / read / 再 skill
+
+③  执行……（每个 step 回到 ①，但菜单没变就不重发，§8.3）</pre>
+<div class="card example"><span class="tag ex">真实例子：同一次「Excel」请求，两侧看到的东西完全不同</span>
+<table>
+<tr><th></th><th>Agent 侧（内存对象）</th><th>LLM 侧（文本）</th></tr>
+<tr><td>升维 ① 之后</td><td class="path"><code>{name:'office-xlsx', description:'Read, create, and modify…', rank:600, source:'bundled', provider:'dsh-office', invocation:{model:true,user:true}, locator:'D:\\…\\office-xlsx\\SKILL.md', resourceBase:{kind:'directory',path:'…'}}</code></td><td><code>- `office-xlsx`: Read, create, and modify Excel workbooks (.xlsx), including data, formulas…</code></td></tr>
+<tr><td>升维 ② 之后</td><td>同一个对象 + <code>content</code>（57 行正文）</td><td><code>&lt;skill_content name="office-xlsx"&gt;&lt;skill_resources&gt;…&lt;/skill_resources&gt;&lt;skill_instructions&gt;…&lt;/skill_instructions&gt;&lt;/skill_content&gt;</code></td></tr>
+</table>
+<p><b>看这个对比：</b>左侧那一大坨字段，LLM 一个都看不到。<code>rank=600</code> 它不知道、<code>source='bundled'</code> 它不知道、<code>locator</code> 那个绝对路径它也不知道。它只看到一行文字和一段正文。这就是为什么「调 rank 能不能让模型更爱用某个 Skill」这个问题的答案是<b>不能</b>——rank 在升维 ① 时就被丢掉了。</p></div>
+
+<h3 id="s101">10.1 过界表：哪些字段 LLM 永远看不到</h3>
+<table>
+<tr><th>Agent 侧字段</th><th>能过界吗</th><th>到 LLM 侧变成什么</th></tr>
+<tr><td><code>name</code></td><td>✅ 两次都过</td><td>目录里的 <code>`name`</code>；正文的 <code>name="…"</code> 属性</td></tr>
+<tr><td><code>description</code></td><td>✅ 只第一次过</td><td>目录里那行说明（超 500 字截断）</td></tr>
+<tr><td><code>content</code></td><td>✅ 只第二次过</td><td><code>&lt;skill_instructions&gt;</code> 里的整段正文</td></tr>
+<tr><td><code>resourceBase</code></td><td>✅ 只第二次过</td><td><code>&lt;skill_resources&gt;</code> 里一句「相对路径按这个目录解」</td></tr>
+<tr><td><code>invocation</code></td><td>❌ 不过界</td><td>只决定「这条要不要出现在目录里」（<code>model:false</code> 的压根不进①）</td></tr>
+<tr><td><code>whenToUse</code></td><td>❌ 不进目录</td><td>目录只渲染 <code>name + description</code>；<code>whenToUse</code> 是留给其他消费者的</td></tr>
+<tr><td><code>rank</code> / <code>source</code> / <code>provider</code></td><td>❌ 不过界</td><td>无。纯 Agent 内部记账</td></tr>
+<tr><td><code>locator</code> / <code>path</code></td><td>❌ 不过界</td><td>无。绝对路径绝不进 prompt（子系统文档明确「never the body or absolute file path」）</td></tr>
+</table>
+<div class="card def"><span class="tag def">由此得出一条判据</span>凡是<b>「想让模型知道」</b>的东西，必须写进 <code>description</code> 或 <code>content</code>；凡是写在这两处之外的字段，模型永远看不见，调它也不会改变模型行为。这就是 <code>agent-experience</code> 这个 Skill 反复强调「Make discovery explicit」的原因——你能给模型的唯一信道就是这两处文字。</div>
+
+<h3 id="s102">10.2 误解一：rank 是用来测 Skill 好坏的</h3>
+<div class="card warn"><span class="tag warn">误解</span>「DSH 自带那么多 Skill，是不是靠调 rank 做 A/B 测试，看哪个配合跑得好？」</div>
+<div class="card def"><span class="tag def">事实</span><b>rank 是静态写死的优先级数字，不学习、不统计、不做实验，模型完全看不见它。</b>它只干一件事：同名 Skill 在同一层内撞车时，决定哪份正文活下来。</div>
+<div class="card example"><span class="tag ex">为什么需要它：看本机这三处</span>同样叫 <code>office-docx</code>，三份可能同时存在，而<b>每一份都不该删</b>：
+<table>
+<tr><th>哪一份</th><th>路径</th><th>rank</th><th>能删吗</th></tr>
+<tr><td>项目约定</td><td class="path"><code>&lt;项目根&gt;/.agents/skills/office-docx</code></td><td>200</td><td>不能，这是本仓库的要求</td></tr>
+<tr><td>个人习惯</td><td><code>~/.agents/skills/office-docx</code></td><td>500</td><td>不能，这是你全局的偏好</td></tr>
+<tr><td>DSH 自带</td><td class="path"><code>packages/skill/skill-office/assets/office-docx</code></td><td>600</td><td>不能，只读，随包发布（桌面端在 <code>app.asar</code> 里，根本写不了）</td></tr>
+</table>
+<p>三份同名只能活一份，<b>总得有个不吵架的规则</b>，这就是 rank 的全部使命。数字顺序体现的是一句朴素的话：<b>越贴近当前任务的越说了算</b>——项目 &gt; 代码注入 &gt; 管理员 &gt; 个人 &gt; 自带默认。自带永远最弱，所以 DSH 以后发新版 bundled Skill，冲不掉你写好的覆盖，安全演进。</p></div>
+<div class="card warn"><span class="tag warn">那「哪个 Skill 好用」谁决定？</span>分两层，各管各的：
+<ul>
+<li><b>同名谁活</b> → Agent 侧的 rank 管。LLM 全程不知情，它只看到「已经杀完架的结果」，<b>甚至不知道曾经有三个候选</b>。</li>
+<li><b>异名用哪个</b> → LLM 侧管。模型只看 <code>description</code> 语义，跟 rank 一点关系没有。把 <code>dsh-pre-push-checks</code> 的 rank 从 200 改成 590，只要没同名冲突，模型照样命中它。</li>
+</ul>
+所以<b>调 rank 测不出组合效果</b>。想做实验，正确姿势是换名字（<code>office-docx-v2</code>）、换 scope（只给某 preset 装）、换 description（调命中难度）——rank 只在同名打架那一刻生效，打不起来就是个摆设。</div>
+
+<h3 id="s103">10.3 误解二：分层是目录分层</h3>
+<div class="card warn"><span class="tag warn">误解</span>「分层就是目录分层吧？子目录盖父目录？」</div>
+<div class="card def"><span class="tag def">事实</span><b>跟磁盘目录层级一毛钱关系没有。</b>§1.4 那 6 个 roots 是「从哪扫文件」，扫完全部倒进<b>同一个候选池</b>；分层发生在那之后、内存里。证据：两个不同目录的同名 Skill 打架，比的是 rank（§3.1），不存在「子目录自动盖父目录」的规则。</div>
+<div class="card example"><span class="tag ex">层到底是什么：内存里的账本页</span>注册表内部就两类账本：
+<ul>
+<li><b>全局层（1 页）</b>：宿主启动、仓库插件注册的，全进程共用。你本机的 15 个项目 Skill、<code>office-*</code>、<code>dsh-badge</code> 全在这页。</li>
+<li><b>私有层（每个 scope 一页）</b>：某个 preset 的常驻组合、或某次 <code>register()</code> 跑在「带 scope 的上下文」里时，另开一页，<b>只给链上的人看</b>。</li>
+</ul>
+<p><code>scope</code> 就是那页账本的页码牌——一个不透明对象，<b>agent 本人就是自己的 key</b>。读的时候：全局页 + 你这条链上的祖先页叠起来看，离你近的页有同名就直接盖掉远的（§3.2 那个 rank-900 盖 rank-10 的例子）。</p></div>
+<div class="card example"><span class="tag ex">跟子 Agent 的关系（你猜的方向是对的）</span>平时单 agent 干活<b>根本感知不到分层</b>（只有全局一页，胜负全看 rank）。一上 preset 定制、一派子代理，分层立刻现形：
+<pre>父 agent 跑在 preset A 下  →  看得见 [全局页] + [A页]，能用 preset-skill
+     │
+     └─ 派子代理
+          子拿到全新 flat scope（父的限制和页码都不继承）
+          → 只看得见 [全局页] + [子的空页]
+          → A页 里的 preset-skill 对子不可见，调了就是 unknown</pre>
+<p>正确姿势：<b>想让子用某个 Skill，就在子的 composition 里装（落它的页）</b>，或者父先 <code>skill()</code> 读出全文、把要点写进派发任务（§8.4）。</p></div>
+<div class="card def"><span class="tag def">两个维度，互不干扰</span><b>磁盘分层</b>管「文件从哪来」（6 个 roots + rank）；<b>内存分层</b>管「谁看得见谁」（全局页 + scope 链）。前者是 Agent 侧的扫描顺序，后者是 Agent 侧的可见性账本——<b>两个都在 Agent 侧，LLM 侧只看到合并后的最终菜单，什么都感知不到。</b></div>
+
+<h3 id="s104">10.4 误解三：多命中会有人仲裁</h3>
+<div class="card warn"><span class="tag warn">误解</span>「用户意图命中 A、B、C 三个 Skill，系统会挑最匹配的那个吧？」</div>
+<div class="card def"><span class="tag def">事实</span><b>系统里没有仲裁者。</b>先分清两种情况：</div>
+<table>
+<tr><th>情况</th><th>会不会三个并存</th><th>谁决定</th></tr>
+<tr><td><b>同名</b>（三个都叫 <code>office-xlsx</code>）</td><td>❌ 不会。rank 早杀掉两个，目录只剩一个</td><td>Agent 侧 rank（§3.1）</td></tr>
+<tr><td><b>异名</b>（<code>office-xlsx</code> / <code>excel-report</code> / <code>make-spreadsheet</code>）</td><td>✅ 三个全留，谁也不过滤</td><td>LLM 自己权衡</td></tr>
+</table>
+<div class="card example"><span class="tag ex">系统给的唯一指令：全都加载</span>目录里给模型的原话（[tool-skill/src/index.ts:266](packages/skill/tool-skill/src/index.ts#L266)）：
+<pre><code>If the user names a skill, or the task clearly matches a skill's description,
+call the `skill` tool with the exact skill name before taking task actions.
+Load all applicable skills, then follow their full instructions.</code></pre>
+<p>注意这里<b>没有</b>「选最匹配的那个」。整条链路：注册表只做同名去重、异名一律放行，不评分；目录全部渲染，不排相关性；<code>skill</code> 工具要哪个给哪个，<b>不检查「是否已有别的 Skill 在管这件事」</b>。调三次 = 三条独立 tool result 躺在历史里，<b>没有优先级、没有冲突检测、没有「后者覆盖前者」</b>。</p></div>
+<div class="card example"><span class="tag ex">真实走一遍你的 Excel 场景（三个异名 Skill）</span>
+<pre>用户：帮我做个 Excel 表格
+  ↓ 目录三条全在（三条独立的 description 行）
+LLM 读三条 → 按 "Load all applicable" → 可能连调三次：
+  skill({name:"office-xlsx"})      → 全文1（含内置 LibreOffice 路径、check_office.py）
+  skill({name:"excel-report"})     → 全文2（项目自己的报表规范）
+  skill({name:"make-spreadsheet"}) → 全文3
+  ↓ 三份全文同时在上下文里
+LLM 自己决定听谁的、按什么顺序合并</pre>
+<p>代价是 §8.6 的 L2 水位涨三份。三份正文如果<b>互相矛盾</b>（一个说「必须用内置 LibreOffice」，另一个说「用项目配的 python 环境」），模型只能自己随便挑一个——<b>系统不帮它判断，也不会报错</b>。这是真实的空缺。</p></div>
+<div class="card warn"><span class="tag warn">最现实的翻车点：500 字截断</span>目录里每条 description 超 <code>catalogDescriptionMaxLength</code>（默认 500）就被切成 <code>...</code>。看真实的 <code>office-xlsx</code> 那条：区分性信息（「data/formula 任务跳过视觉检查」）排在中后段。如果作者再往前堆几句套话把它推到 500 之后被切掉，三个 Skill 的目录行就长得几乎一样，模型只能猜。<b>解法：区分句放最前面，或调大 <code>catalogDescriptionMaxLength</code>。</b></div>
+<div class="card example"><span class="tag ex">DSH 靠什么补偿：正文交叉引用（软图）</span>系统不做仲裁，但<b>正文之间会互相指路</b>。真实例子 [dsh-pre-push-checks/SKILL.md:31](.agents/skills/dsh-pre-push-checks/SKILL.md#L31)：
+<pre><code>… use [dsh-ci-test-reliability](../dsh-ci-test-reliability/SKILL.md) first to decide …</code></pre>
+<p>这就是设计模式：<code>dsh-pre-push-checks</code> 知道自己不是全能的，<b>在自己正文里点名让模型去加载另一个</b>。于是「多 Skill 命中」变成有向图，模型顺着走。本仓库这种重叠不少：<code>dsh-prose-standard</code> / <code>dsh-trim-cot-leakage</code> / <code>dsh-doc</code> 三者，<code>dsh-code-review</code> / <code>dsh-ci-test-reliability</code> / <code>dsh-pre-push-checks</code> 三者。</p>
+<p><b>但要注意这是软图不是硬依赖：</b>① 那是 markdown 相对链接，<b>走不走是 LLM 的自由</b>，系统不会因为「A 引用了 B」就去自动加载 B；② 链接指向文件路径，模型可能直接 <code>read</code> 那个文件，拿到的是裸 markdown（带 frontmatter），而不是调 <code>skill({name})</code> 拿渲染过的 <code>&lt;skill_content&gt;</code>（带 resourceBase 提示）——canonical 走法还是调工具。</p></div>
+<div class="card warn"><span class="tag warn">顺带排除：repeat guard 管不到这里</span><code>repeat-tool-reminder</code>（[README](packages/guard/repeat-tool-reminder/README.md)）默认在 3/5/8 次重复时提醒模型别循环，但它只抓<b>完全相同的调用</b>（同工具 + 参数 canonical 后一致）。调三个<b>不同名字</b>的 <code>skill</code> 是三次不同调用，永不触发；只有把同一个 <code>skill({name:"office-xlsx"})</code> 连调三次才会在第 3 次收到提醒。<b>它对多命中场景完全没有仲裁作用。</b></div>
+
+<h3 id="s105">10.5 谁是判断者 + 三大空缺</h3>
+<div class="card def"><span class="tag def">判断权归属</span>
+<table>
+<tr><th>路</th><th>谁在判断</th><th>机制</th><th>确定性</th></tr>
+<tr><td>模型路</td><td><b>LLM</b></td><td>读目录 description，纯语义投票。无分类器、无 embedding、无打分函数</td><td>概率性</td></tr>
+<tr><td>人路</td><td><b>正则</b></td><td><code>/office-xlsx</code> 由 pre-step 的 <code>SKILL_GESTURE</code> 字符串匹配，<b>LLM 全程不参与</b></td><td>确定性</td></tr>
+</table>
+<p><b>关键纠正：</b>不是「Agent 发现三个都适用，所以加载三个」——<b>Agent 没有语义能力，根本枚举不出「哪三个适用」</b>。真相是「<b>LLM 自己发了三次 <code>skill</code> 调用</b>，Agent 无脑执行三次」。</p>
+<p>Agent 的角色就两件事：① 把 N 条 description <b>全部</b>渲染进目录（不做相关性筛选）；② 执行 LLM 发来的调用，发几次执行几次。「Load all applicable」是<b>写给 LLM 的建议</b>，不是 Agent 的行为逻辑。</p></div>
+<div class="card def"><span class="tag def">「Skill 对 LLM 来说就是上下文」→ 推出三条系统级事实</span>
+<table>
+<tr><th>空缺</th><th>含义</th><th>后果 / 真实例子</th></tr>
+<tr><td><b>无强制</b></td><td>Skill 正文是<b>建议，不是代码</b>。没有任何校验器检查模型有没有照做</td><td><code>dsh-pre-push-checks</code> 里写着「跑测试」，它无法强制你跑；模型可以读完不执行</td></tr>
+<tr><td><b>无卸载</b></td><td>没有「取消加载」的 API。进了历史就留着，模型自己也没法主动丢掉</td><td>只有上下文压缩或 tool-result 剪枝会（可能）砍掉——<b>所以正文要控制在 8192 code points 以内</b>（包内 creator skills 测试在守这条线），超了可能被剪枝动刀</td></tr>
+<tr><td><b>无排序</b></td><td>多份正文并排躺在上下文里，谁优先？<b>没定义</b></td><td>矛盾时模型自己拍板，系统不介入（§10.4 的三份 Excel 正文场景）</td></tr>
+</table>
+<p>三条合起来就是这个架构的本质：<b>Skill 是「上下文片段」，不是「插件/中间件」。它靠说服，不靠执行。</b>唯一被强制的只有 <code>skill</code> <b>工具的可见性</b>（scoped 层能 shadow 掉工具名，目录就不发，§5.3）；正文内容本身零强制。</p></div>
+<div class="card example"><span class="tag ex">把这条结论落成一张对照表</span>
+<table>
+<tr><th></th><th>Agent 侧（可强制）</th><th>LLM 侧（不可强制）</th></tr>
+<tr><td>Skill 是什么</td><td>带 rank/locator/provider 的对象</td><td>两段文本：菜单行 + 正文</td></tr>
+<tr><td>谁能改行为</td><td>注册/注销/scope/shadow/工具可见性</td><td><b>只有 description 和 content 的文字</b></td></tr>
+<tr><td>冲突怎么办</td><td>同名有 rank，异名不介入</td><td>模型自己权衡，可能拍错</td></tr>
+<tr><td>能否验证遵守</td><td>能验证「加载了没有」</td><td><b>无法验证「照做了没有」</b></td></tr>
+</table></div>
+<div class="card example"><span class="tag ex">落到实践的四条</span>
+<ol>
+<li><b>description 必须互斥</b>——重叠是作者的问题，系统修不了。这正是 <code>agent-experience</code> Skill 在教的（「Make discovery explicit」「Say each fact once」）。</li>
+<li><b>区分性语句放最前</b>，躲开 500 字刀口。</li>
+<li><b>要强制唯一就用同名 + rank/scope</b>：想让 <code>office-xlsx</code> 在某 preset 里被自己的版本顶掉，注册同名即可（§3.2 层间遮蔽，rank 再弱也盖得住）。</li>
+<li><b>用户点名是最强信号</b>：打 <code>/office-xlsx</code> 手势直达，跳过模型语义投票——三个都像的时候，直接说名字最省事。</li>
+</ol></div>
+
+<h2 id="sx">附录：术语一页纸</h2>
+<table>
+<tr><th>词</th><th>一句话</th><th>看本机哪里</th></tr>
+<tr><td>分层（Roots）</td><td>6 类目录按 rank 100→600 排队，数字小先赢（同层内）</td><td><code>.agents/skills</code>（200）vs <code>skill-office/assets</code>（600）</td></tr>
+<tr><td>作用域（Scope）</td><td>读站在谁视角：全局层 + 链上祖先层</td><td>全局 <code>list()</code> vs <code>list({scope:A})</code></td></tr>
+<tr><td>胜出（Winning）</td><td>层间近盖远（无视 rank），层内比 rank</td><td><code>shared-name</code> 的 rank-900 盖 rank-10</td></tr>
+<tr><td>名字（Name）</td><td>kebab-case 主键，四处共用</td><td><code>office-docx</code> / <code>dsh-badge</code></td></tr>
+<tr><td>来源（Source）</td><td>展示标签，不定优先级</td><td><code>project-agents</code> / <code>bundled</code></td></tr>
+<tr><td>提供者（Provider）</td><td>交候选的一方，名在层内唯一</td><td><code>filesystem</code> / <code>dsh-office</code> / <code>dsh-badge</code></td></tr>
+<tr><td>加载（Loading）</td><td><code>list/snapshot/get</code>：发现 + 按需读全文</td><td>§4</td></tr>
+<tr><td>激活（Activation）</td><td>全文进 prompt 被执行：模型调工具 / 人打手势</td><td>§5–§6</td></tr>
+<tr><td>升维 ①（菜单）</td><td>Agent 对象 → 目录文本，只过界 <code>name + description</code></td><td>§10.0</td></tr>
+<tr><td>升维 ②（正文）</td><td>Agent 对象 → <code>&lt;skill_content&gt;</code> 文本，只过界 <code>content + resourceBase</code></td><td>§10.0</td></tr>
+<tr><td>不过界字段</td><td><code>rank/source/provider/locator/path/invocation</code>，LLM 永远看不到</td><td>§10.1</td></tr>
+<tr><td>判断者</td><td>模型路 = LLM 语义投票；人路 = 正则（无 LLM）</td><td>§10.5</td></tr>
+<tr><td>三大空缺</td><td>无强制、无卸载、无排序——Skill 是上下文片段，不是插件</td><td>§10.5</td></tr>
+</table>
+
+<details><summary>想深挖时再看：v4 可加的 topics（给你选）</summary><div class="body">
+<ul>
+<li>和 Claude Code / Codex skill 机制的异同对照。</li>
+<li><code>skill-office</code> 的运行时追加段（LibreOffice 路径）与 <code>resourceBase</code> 配料引用全例。</li>
+<li>watcher 全状态机（ancestor 跟进、去抖、LRU 逐出）源码 walkthrough。</li>
+<li>用 <code>dsh-badge</code>（最小 bundled）做一次“从磁盘到 <code>&lt;skill_content&gt;</code>”的逐字节追踪。</li>
+<li>「无强制」的应对：如何用 scope/工具可见性把软约束升级成硬约束。</li>
+</ul>
+</div></details>
+
+<div class="footer">v3 · §0–§7（静态概念）、§8（运行时管线）、§9（LLM 决策回放）为已有内容；<b>§10（两侧视角 Agent × LLM、两次升维交互图、四大误解与三大空缺）为本次新增</b>。例子全部取自本机仓库真实文件，可直接打开验证。</div>
+
+</main>
+</div>
+</body>
+</html>
